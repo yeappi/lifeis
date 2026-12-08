@@ -1013,12 +1013,12 @@ function migrate(s){const d=defaultSave();for(const k in d)if(s[k]===undefined)s
 function load(){try{const r=localStorage.getItem(SAVE_KEY);if(r)S=migrate(JSON.parse(r));}catch(e){S=null}
   if(!S)S=defaultSave();pet=S.pet;
   const now=Date.now();S.clock.virt+=(now-S.clock.real);S.clock.real=now;if(S.clock.speed>1&&!S.settings.dev)S.clock.speed=1;}
-function save(){if(noSave||!S)return;S.pet=pet;S.clock.virt=vnow();S.clock.real=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}}
+function save(){if(noSave||!S)return;S.pet=pet;S.clock.virt=vnow();S.clock.real=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}}
 function vnow(){return S.clock.virt+(Date.now()-S.clock.real)*S.clock.speed}
 function setSpeed(sp){S.clock.virt=vnow();S.clock.real=Date.now();S.clock.speed=sp;save();}
 function skip(ms){S.clock.virt=vnow()+ms;S.clock.real=Date.now();}
-function wipeAll(){noSave=true;localStorage.removeItem(SAVE_KEY);location.reload();}
-function importSave(obj){noSave=true;localStorage.setItem(SAVE_KEY,JSON.stringify(obj));location.reload();}
+function wipeAll(){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.removeItem(SAVE_KEY);location.reload();}
+function importSave(obj){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.setItem(SAVE_KEY,JSON.stringify(obj));location.reload();}
 
 function rnd(){let a=pet.rng=(pet.rng+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -1727,7 +1727,7 @@ function showSettings(){const opts=[];for(let m=0;m<24*60;m+=30)opts.push(m);con
     el('p',{cls:'muted'},'左：寝る時刻／右：起きる時刻。おやすみは1日最大10時間。'),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.sound=!S.settings.sound;save();e.target.textContent='効果音：'+(S.settings.sound?'オン':'オフ');}}},'効果音：'+(S.settings.sound?'オン':'オフ')),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.dev=!S.settings.dev;save();updateDev();e.target.textContent='テスト用の倍速：'+(S.settings.dev?'表示':'非表示');}}},'テスト用の倍速：'+(S.settings.dev?'表示':'非表示')),el('div',{style:'height:14px'}),
-    el('button',{cls:'pbtn sub',on:{click:()=>{save();location.href='./push-test.html';}}},'通知の実験'),el('div',{style:'height:14px'}),
+    el('button',{cls:'pbtn sub',on:{click:()=>{save();location.href='./push-test.html';}}},'通知の設定'),el('div',{style:'height:14px'}),
     el('p',{},'セーブデータ'),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:exportSave}},'書き出す'),el('button',{cls:'pbtn sub',on:{click:()=>file.click()}},'読み込む')),file,
     el('p',{cls:'muted'},'ブラウザの都合で消えることがあるので、ときどき書き出しておくと安心。'),
     el('div',{style:'height:8px'}),el('button',{cls:'pbtn red',on:{click:()=>{if(confirm('すべてのデータ（図鑑・おはか・家具も）を消して最初からにしますか？'))wipeAll();}}},'すべてリセット'),
@@ -1787,6 +1787,94 @@ function showGames(){const p=pet;if(!p||!p.alive||p.stage==='egg'){toast('うま
     list.append(el('div',{cls:'item'},el('div',{cls:'tx'},el('b',{},g.name),el('small',{},`${g.desc}・${PARAMS[g.par]}が上がる・今日 ${Math.min(n,5)}/5`)),el('div',{cls:'go'},b)));});
   modal('あそぶ',el('div',{},el('p',{cls:'muted'},'うまさは関係なし。遊んだ回数で育つ。1日5回まで効く。'),list));}
 
+
+/* Notification forecast: only a cloned game state is advanced. */
+const PUSH_CONFIG='omaecchi.push.config.v1',PUSH_TRACK='omaecchi.push.track.v1';
+let pushLastSignature='',pushLastAttempt=0,pushLastSuccess=0;
+function pushRead(k,fallback){try{return JSON.parse(localStorage.getItem(k))||fallback;}catch{return fallback;}}
+function pushWrite(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}}
+function pushTrack(p){
+  let t=pushRead(PUSH_TRACK,{});
+  if(t.born!==p.born||t.stage!==p.stage)t={born:p.born,stage:p.stage,counts:{},low:{},dying:!!p.dying,cycle:0};
+  for(const k of Object.keys(GAUGES)){
+    if(p.g[k]<=35)t.low[k]=true;
+    if(t.low[k]&&p.g[k]>=45){t.counts[k]=(t.counts[k]||0)+1;t.low[k]=false;}
+  }
+  if(t.dying&&!p.dying)t.cycle++;
+  t.dying=!!p.dying;pushWrite(PUSH_TRACK,t);return t;
+}
+function forecastPush(cfg,track,realNow=Date.now()){
+  if(!pet||!pet.alive||S.clock.speed!==1||S._spd>1)return [];
+  const actualS=S,actualPet=pet,anchor=vnow(),startStage=pet.stage;
+  const jobs=new Map(),horizon=48*HOUR;
+  const groups={hun:'care',cln:'care',eng:'care',mood:'care',pre_dying:'danger',dying:'danger',pre_death:'danger',death:'danger',hatch:'growth',omen:'growth',evolve:'growth',outing:'events',event:'events'};
+  function quietDue(due){
+    if(!cfg.quiet)return due;
+    const b=S.settings.bed,w=S.settings.wake;if(b===w)return due;
+    const d=new Date(due),m=d.getHours()*60+d.getMinutes();
+    if(!(b<w?m>=b&&m<w:m>=b||m<w))return due;
+    const next=new Date(due);next.setHours(Math.floor(w/60),w%60,0,0);if(next.getTime()<=due)next.setDate(next.getDate()+1);
+    return next.getTime();
+  }
+  function record(kind,at,stage=pet.stage,suffix=''){
+    if(!cfg.groups?.[groups[kind]])return;
+    const cycle=stage===startStage?(track.cycle||0):0;
+    const extra=Object.hasOwn(GAUGES,kind)?(stage===startStage?(track.counts[kind]||0):0):(['pre_dying','dying','pre_death','death'].includes(kind)?cycle:suffix);
+    const key=[pet.born,stage,kind,extra].join(':');
+    if(jobs.has(key))return;
+    const due=quietDue(Math.max(realNow+20000,realNow+Math.max(0,at-anchor)));
+    if(due<=realNow+horizon)jobs.set(key,{key,kind,due:Math.round(due)});
+  }
+  function inspect(){
+    const p=pet;if(!p.alive||p.stage==='egg')return;
+    const at=p.t,L=lines();
+    if(!p.sleeping&&!p.outing&&!p.dying){
+      for(const k of Object.keys(GAUGES))if(p.g[k]<=35)record(k,at);
+      if(L&&p.neglect>0&&Object.values(p.g).some(v=>v<=0)&&L.dying-p.neglect<=30*MIN)record('pre_dying',at);
+    }
+    if(p.dying&&!p.nightPause&&!p.sleeping){
+      record('dying',at);if(L&&L.death-p.neglect<=30*MIN)record('pre_death',at);
+    }
+    if(!p.sleeping&&!p.outing&&p.ev?.pending&&p.ev.pending.stage===p.stage){
+      const n=Object.keys(p.ev.fired||{}).filter(k=>k.startsWith(p.stage)&&/^\d+$/.test(k.slice(p.stage.length))).length;
+      record('event',at,p.stage,n);
+    }
+    if(!p.dying&&p.kind!=='yapi'&&NEXT[p.stage]&&!['baby','child'].includes(NEXT[p.stage])&&at-p.stageStart>=STAGE[p.stage].dur*.75)record('omen',at);
+  }
+  try{
+    S=deep(actualS);pet=S.pet=deep(actualPet);
+    inspect();
+    while(pet.alive&&pet.t<anchor+horizon){
+      const before=pet.stage,outing=pet.outing,dt=Math.min(MIN,anchor+horizon-pet.t);
+      step(dt);pet.t+=dt;syncMon();
+      if(outing&&!pet.outing&&pet.alive)record('outing',pet.t,before,outing.start);
+      if(!pet.alive){record('death',pet.t,before);break;}
+      if(before!==pet.stage)record(before==='egg'?'hatch':'evolve',pet.t,before);
+      inspect();
+    }
+    // A predicted death makes later, deferred low-priority reminders obsolete.
+    const all=[...jobs.values()],death=all.find(j=>j.kind==='death');
+    const priority={death:0,pre_death:1,dying:2,pre_dying:3,hatch:4,evolve:5,outing:6,event:7,omen:8,hun:9,cln:9,eng:9,mood:9};
+    return all.filter(j=>!death||j===death||j.due<death.due)
+      .sort((a,b)=>a.due-b.due||priority[a.kind]-priority[b.kind]).slice(0,16);
+  }finally{S=actualS;pet=actualPet;}
+}
+function queuePetPush(force=false,clear=false){
+  if(noSave&&!clear)return;
+  const cfg=pushRead(PUSH_CONFIG,null);if(!cfg?.enabled||!cfg.token||!cfg.subscription)return;
+  const now=Date.now(),p=pet;
+  const track=p&&p.alive?pushTrack(p):null;
+  const sig=JSON.stringify([p?.born,p?.stage,p?.alive,p?.stageStart,p?.sleeping,p?.outing?.start,p?.dying,p?.aid?.length,p?.recoverUntil,p?.ev?.pending?.id,p?.poop,p?.g&&Object.values(p.g).map(v=>Math.floor(v/10)),S.settings.bed,S.settings.wake,S.clock.speed,S._spd,S.room.placed,cfg.groups,cfg.quiet,track?.counts]);
+  if(!force&&(now-pushLastAttempt<5000||((sig===pushLastSignature||now-pushLastAttempt<15000)&&now-pushLastSuccess<180000)))return;
+  let jobs;try{jobs=clear?[]:forecastPush(cfg,track||{},now);}catch(e){console.warn('push forecast failed',e.name);return;}
+  pushLastAttempt=now;pushLastSignature=sig;
+  const revision=Math.max(now,(Number(localStorage.getItem('omaecchi.push.revision'))||0)+1);
+  localStorage.setItem('omaecchi.push.revision',String(revision));
+  fetch('./api/push?action=plan',{method:'POST',cache:'no-store',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.token},body:JSON.stringify({subscription:cfg.subscription,revision,jobs})})
+    .then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);if(revision===Number(localStorage.getItem('omaecchi.push.revision'))){pushLastSuccess=Date.now();pushWrite('omaecchi.push.last',{at:pushLastSuccess,count:jobs.length,next:jobs[0]?.due||null});}})
+    .catch(e=>{pushLastSignature='';if(revision===Number(localStorage.getItem('omaecchi.push.revision')))pushWrite('omaecchi.push.last',{error:e.message,at:Date.now()});});
+}
+
 // ---------- tabs lock / ios ----------
 const TAB_ID=Math.random().toString(36).slice(2);
 function claimTab(){try{localStorage.setItem('omaecchi.tab',JSON.stringify({id:TAB_ID,t:Date.now()}));}catch(e){}}
@@ -1809,13 +1897,14 @@ function start(){
   buildStatic();updateDev();claimTab();tabWatch();
   S.awayFrom=S.lastSeenV||null;if(pet&&pet.alive)simulateTo(vnow());checkAway();if(pet){prevLogLen=pet.log.length;prevPoop=pet.poop;}
   update();
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){S.clock.virt=vnow();S.clock.real=Date.now();S._spd=S.clock.speed;S.clock.speed=1;S.awayFrom=vnow();save();}
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){S.clock.virt=vnow();S.clock.real=Date.now();S._spd=S.clock.speed;S.clock.speed=1;S.awayFrom=vnow();save();try{queuePetPush(true);}catch{}}
     else{S.clock.virt=vnow();S.clock.real=Date.now();if(S._spd){S.clock.speed=S._spd;S._spd=0;}lastTick=Date.now();if(pet&&pet.alive)simulateTo(vnow());checkAway();if(!noSave)claimTab();}});
-  window.addEventListener('pagehide',()=>{if(noSave)return;S.awayFrom=vnow();save();});
+  window.addEventListener('pagehide',()=>{if(noSave)return;S.awayFrom=vnow();save();try{queuePetPush(true);}catch{}});
   setInterval(tick,250);const loop=t=>{render(t);requestAnimationFrame(loop);};requestAnimationFrame(loop);
   const tt=$('#title');const tc=charCanvas({type:'blob',body:'round',col:['#ffeef4','#f2c6d6'],acc:['halo','wings']},'happy');tt.prepend(tc);
   tt.addEventListener('click',()=>{snd('happy');tt.classList.add('hide');setTimeout(()=>tt.remove(),600);iosHint(()=>{if(!pet&&!S.graves.length&&!modalOpen)setTimeout(askName,400);});if(S.firstRun){S.firstRun=false;save();}});
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+  try{queuePetPush(true);}catch{}
 }
 window.addEventListener('DOMContentLoaded',start);
 
