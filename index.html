@@ -1104,7 +1104,7 @@ function inWindow(v){const d=new Date(v);const m=d.getHours()*60+d.getMinutes();
 function hourOf(v){return new Date(v).getHours()}
 function coinsNow(){return pet&&pet.alive?pet.coins:(S.bank||0)}
 function addCoins(n){if(pet&&pet.alive)pet.coins=Math.max(0,pet.coins+n);else S.bank=Math.max(0,(S.bank||0)+n);}
-function spend(n){if(coinsNow()<n)return false;addCoins(-n);return true;}
+function spend(n){if(coinsNow()<n)return false;addCoins(-n);if(pet?.alive)syncMon();return true;}
 
 // ---------- pet ----------
 function newPet(name,kind='normal'){
@@ -1233,7 +1233,7 @@ function omenText(){const p=pet;if(!p||!p.alive||p.kind==='yapi')return null;con
   if(to==='elder')return OMEN.elder;const x=branchFor(to,false);if(!x)return'いくつかの未来が見えている…';
   if(to==='infant')return OMEN.infant[x.side];if(to==='high')return OMEN.high[x.id];if(to==='kai')return OMEN.kai[x.cat];if(to==='shin')return OMEN.shin[x.cat];return null;}
 function evolve(){
-  const p=pet,from=p.stage;if(from==='elder'){die('old');return;}
+  syncMon();const p=pet,from=p.stage;if(from==='elder'){die('old');return;}
   const to=NEXT[from];const before=deep(lookOf(p));let name;
   if(p.kind==='yapi'){name=YAPI_STAGE[to];}
   else{const x=branchFor(to);if(to==='baby')p.form.baby=x.id;else if(to==='infant')p.form.infant=x.id;else if(to==='child')p.form.child=x.id;else if(to==='high')p.form.high=x.id;else if(to==='kai')p.form.kai=x.id;else if(to==='shin')p.form.shin=x.id;name=x?x.name:'老人';}
@@ -1254,7 +1254,7 @@ function titleOf(p){if(p.kind==='yapi')return'やぴ';
   if(s&&k)return`${sh(s.name)}の${sh(k.name)}`;if(k&&hi)return`${sh(hi.name)}出身の${sh(k.name)}`;if(hi)return`${sh(hi.name)}の高校生`;
   if(f.child)return f.child==='boy'?'男の子':'女の子';if(f.infant)return INFANT.find(x=>x.id===f.infant).name;if(f.baby)return f.baby==='angel'?'天使赤ちゃん':'悪魔赤ちゃん';return'たまご';}
 function die(kind){
-  const p=pet;p.alive=false;p.dying=false;p.sleeping=false;p.outing=null;p.deathAt=p.t;S.mourned=false;let cause;
+  syncMon();const p=pet;p.alive=false;p.dying=false;p.sleeping=false;p.outing=null;p.deathAt=p.t;S.mourned=false;let cause;
   if(kind==='old'){let e;
     if(p.kind==='yapi'){e=YAPI_END.map(x=>({x,w:x.w(p)})).sort((a,b)=>b.w-a.w)[0].x;register('yend:'+e.id);}
     else{const rr=RARE.end.find(r=>r.cond(p));e=rr?ENDINGS.find(x=>x.id===rr.id):pickFrom(ENDINGS,x=>x.w(p));register('end:'+e.id);}
@@ -1263,7 +1263,7 @@ function die(kind){
   p.cause=cause;
   const top=Object.keys(p.par).filter(k=>!COMPUTED.includes(k)).sort((a,b)=>p.par[b]-p.par[a]).slice(0,2);
   S.graves.unshift({name:p.name,kind:p.kind,gen:p.gen,stage:p.stage,title:titleOf(p),cause,death:kind,born:p.born,died:p.t,age:p.t-p.born,look:lookOf(p),top,kyushi:p.kyushi,speed:p.speedUsed});
-  const L=S.lineage;L.gen=p.gen;S.bank=Math.round(p.coins*.1)+(kind==='old'?EVO_COINS.old:0);L.carryCoins=0;
+  const L=S.lineage;L.gen=p.gen;S.bank=Math.round(evolutionCoins(p)*.1)+(kind==='old'?EVO_COINS.old:0);L.carryCoins=0;
   if(p.kind==='normal'){L.parentTop=top;const early=stageIdx(p.stage)<=stageIdx('child');if(kind==='old'){L.constitution=1.1;L.earlyStreak=0;}else if(early){L.earlyStreak++;L.constitution=L.earlyStreak>=3?.9:1;}else{L.earlyStreak=0;L.constitution=1;}}
   ev(kind==='old'?`最期のとき：${cause}`:`死んでしまった：${cause}`,'danger',p.t);
   S.pendingReveals.push({type:'death',death:kind,cause});
@@ -1301,7 +1301,7 @@ function gameReward(gid,score){const g=GAMES.find(x=>x.id===gid),d=pet.day;
   pet.coins+=coins;pet.g.mood=clamp(pet.g.mood+6,0,100);pet.g.eng=clamp(pet.g.eng-4,0,100);
   const d2=pet.day;d2.kinds=d2.kinds||{};if(!d2.kinds['g_'+gid]){d2.kinds['g_'+gid]=1;pet.par.cur+=.4;}syncMon();save();return{gain:gainv,coins,par:g.par};}
 function buy(id){const it=SHOP.find(x=>x.id===id),p=pet;if(p.coins<it.price)return'コインが足りない';const n=p.day.buys[id]||0;if(n>=3)return'今日はもう買えない';
-  p.coins-=it.price;p.day.buys[id]=n+1;if(it.drip){p.drips.push({par:it.drip,rate:5/24,until:p.t+DAY});ev(`${it.name}を始めた`,'good',p.t);}else it.f(p);
+  p.coins-=it.price;syncMon();p.day.buys[id]=n+1;if(it.drip){p.drips.push({par:it.drip,rate:5/24,until:p.t+DAY});ev(`${it.name}を始めた`,'good',p.t);}else it.f(p);
   for(const k in p.g)p.g[k]=clamp(p.g[k],0,100);syncMon();save();return null;}
 function buyInterior(it){if(S.room.owned[it.id])return'もう持っている';if(!spend(it.price))return'コインが足りない';S.room.owned[it.id]=1;save();return null;}
 function useFood(id){const f=FOODS.find(x=>x.id===id);if(!pet||!pet.alive||pet.stage==='egg'||!S.inv[id])return'今は使えない';S.inv[id]--;if(!S.inv[id])delete S.inv[id];f.f(pet);for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);syncMon();save();return null;}
