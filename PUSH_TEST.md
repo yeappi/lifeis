@@ -1,23 +1,15 @@
-# LIFEBOOK Web Push 実験版
+# おまえっち通知実験 — Vercel + LIFEBOOK
 
-公開版とは異なる HTTPS オリジンで、Tailscale Serve を使って個人用の実験を行う。既存セーブは別オリジンに残る。必要ならゲームの書き出し／読み込みでコピーする。一般公開はしない（Funnel 不使用）。
+既存の公開 PWA を使用。Vercel API が Supabase に予約を保存し、LIFEBOOK が15秒おきに取得・配信する。LIFEBOOK への受信ポートは不要。利用者の Tailscale も不要。
 
-## LIFEBOOK (SSH)
+## 設定
+1. 選択した Supabase プロジェクトの SQL Editor で push-server/setup.sql を実行。既存テーブルは変更しない。service_role のみアクセス可能。
+2. LIFEBOOK の既存実験版を停止し、Tailscale の10000番 Serve だけ解除。Git pull 後、Docker Compose でビルド。既存 push_data ボリュームは保持する。
+3. `sudo docker compose -f compose.push.yml run --rm --no-deps omaecchi-push node push-server/worker.cjs --key` で公開 VAPID 鍵を表示。
+4. Vercel プロジェクト lifeis の環境変数を設定する。PUSH_DB_URL (Supabase URL)、PUSH_DB_SERVICE_KEY (legacy service_role JWT)、PUSH_PUBLIC_KEY (手順3)、PUSH_TEST_TOKEN (個人テスト用の十分長いランダム文字列)、PUSH_WORKER_TOKEN (別の十分長いランダム文字列)、PUSH_ALLOWED_ORIGINS (利用する公開URL、必要ならカンマ区切りでプレビューURLも)。秘密はチャットやGitHubに載せない。
+5. LIFEBOOK の .env に PUSH_API_URL (公開URL + /api/push) と PUSH_WORKER_TOKEN (Vercelと同じ値) を設定し、`sudo docker compose -f compose.push.yml up -d --build`。
+6. Vercel で対象ブランチをデプロイ。iPhoneの公開 PWA の設定→通知の実験で個人テストコードを入力し、許可→即時／1分後を試す。プレビュー保護が有効なら認証設定を確認してからテストする。
 
-```bash
-mkdir -p ~/apps
-cd ~/apps
-git clone -b feat/lifebook-web-push https://github.com/yeappi/lifeis.git omaecchi-push
-cd omaecchi-push
-# 実際の Tailscale HTTPS ホスト名に置き換える
-printf 'PUBLIC_ORIGIN=https://YOUR-HOST.ts.net:10000\n' > .env
-sudo docker compose -f compose.push.yml up -d --build
-sudo tailscale serve --bg --https=10000 http://127.0.0.1:9081
-sudo tailscale serve status
-```
+予約は DB に永続化するが、取得後の障害時には再送しない（実験用 at-most-once）。5分以上遅れた予約は破棄。取消は取得前のみ。即時通知は通常15秒以内＋配送遅延。1日以上更新されない登録は次回予約時に削除。テスト用コードで保護し、ゲームデータは送信しない。公開機能への移行時には利用者ごとの認証、同意解除、再送、監視とレート制限を強化する。
 
-iPhone を同じ tailnet に接続し、Safari で実験 URL を開いてホーム画面に追加。追加したアプリの「せってい」→「通知の実験」で許可し、即時と1分後を試す。通知を受け取るだけなら通常は Tailscale の接続は不要だが、通知からゲームを開くには必要。
-
-鍵・予約は Docker の named volume に保存される。再起動では消えない。5分を超えて遅延した予約は破棄し、送信失敗時の再試行はしない。配信成功の表示はプッシュサービスの受付を意味し、端末での受信を保証しない。ゲーム状態連動・公開版連携・本格的な認証や配信管理は次段階。tailnet のアクセス制御を信頼境界とし、登録端末にだけ許可すること。秘密鍵や購読情報を公開リポジトリに保存しない。
-
-停止: `sudo tailscale serve --https=10000 off`、`sudo docker compose -f compose.push.yml down`（-v は付けない）。
+Supabase の service_role JWT は Vercel のサーバー側だけに保持。LIFEBOOK は専用 worker token のみ使用する。公開 VAPID 鍵は公開可、秘密鍵は Docker volume のみ。環境変数を変更したら Vercel を再デプロイする。

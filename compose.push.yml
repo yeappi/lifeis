@@ -4,10 +4,9 @@ services:
       context: .
       dockerfile: push-server/Dockerfile
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:9081:8080"
     environment:
-      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+      PUSH_API_URL: ${PUSH_API_URL:-https://lifeis-seven.vercel.app/api/push}
+      PUSH_WORKER_TOKEN: ${PUSH_WORKER_TOKEN:-}
     volumes:
       - push_data:/data
     mem_limit: 256m
