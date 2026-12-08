@@ -1061,7 +1061,7 @@ function restoreSleepPreference(s,rawSave){
   if(storedBed()!==b)persistBed(b);
 }
 function load(){
-  let raw=null;
+  S=null;let raw=null;
   try{const r=localStorage.getItem(SAVE_KEY);if(r){raw=JSON.parse(r);S=migrate(deep(raw));}}catch(e){S=null;raw=null;}
   if(!S)S=defaultSave();restoreSleepPreference(S,raw);rebaseClock(S);pet=S.pet;
 }
@@ -2131,6 +2131,7 @@ async function updatePwa(button){
     const url=new URL('./index.html',location.href);url.searchParams.set('__update_probe',String(Date.now()));
     const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('最新版を取得できませんでした。');
     const html=await r.text();if(!html.includes('おまえっち'))throw Error('最新版を確認できませんでした。');
+    if(noSave)throw Error('使用中の画面から更新してね。');
     if(S.settings.sleepConfigured&&!persistBed(S.settings.bed))throw Error('就寝時刻を保存できないため更新を中止しました。');
     if(!save())throw Error('セーブできないため更新を中止しました。');try{queuePetPush(true);}catch{}
     const target=new URL('./',location.href);target.searchParams.set('updated',String(Date.now()));
