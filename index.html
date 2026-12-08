@@ -1727,6 +1727,7 @@ function showSettings(){const opts=[];for(let m=0;m<24*60;m+=30)opts.push(m);con
     el('p',{cls:'muted'},'左：寝る時刻／右：起きる時刻。おやすみは1日最大10時間。'),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.sound=!S.settings.sound;save();e.target.textContent='効果音：'+(S.settings.sound?'オン':'オフ');}}},'効果音：'+(S.settings.sound?'オン':'オフ')),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.dev=!S.settings.dev;save();updateDev();e.target.textContent='テスト用の倍速：'+(S.settings.dev?'表示':'非表示');}}},'テスト用の倍速：'+(S.settings.dev?'表示':'非表示')),el('div',{style:'height:14px'}),
+    el('button',{cls:'pbtn sub',on:{click:()=>{save();location.href='./push-test.html';}}},'通知の実験'),el('div',{style:'height:14px'}),
     el('p',{},'セーブデータ'),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:exportSave}},'書き出す'),el('button',{cls:'pbtn sub',on:{click:()=>file.click()}},'読み込む')),file,
     el('p',{cls:'muted'},'ブラウザの都合で消えることがあるので、ときどき書き出しておくと安心。'),
     el('div',{style:'height:8px'}),el('button',{cls:'pbtn red',on:{click:()=>{if(confirm('すべてのデータ（図鑑・おはか・家具も）を消して最初からにしますか？'))wipeAll();}}},'すべてリセット'),

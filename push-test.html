@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1d1830"><link rel="manifest" href="./manifest.json"><link rel="apple-touch-icon" href="./icon-180.png"><title>通知の実験 | おまえっち</title>
+<style>body{background:#1d1830;color:#fff;font:16px system-ui,sans-serif;margin:0;padding:24px;max-width:460px;margin-inline:auto}a{color:#e3c6ff}button{display:block;width:100%;padding:14px;margin:12px 0;border:0;border-radius:12px;background:#d7b7fa;color:#261738;font:inherit;font-weight:bold}button:disabled{opacity:.4}section{background:#302744;border-radius:16px;padding:18px;margin-top:20px}p{line-height:1.65}#status{white-space:pre-wrap;overflow-wrap:anywhere;color:#e3c6ff}</style></head>
+<body><a href="./">← おまえっちに戻る</a><h1>通知の実験</h1><p>iPhoneではホーム画面に追加したアプリから開いて、通知を許可してね。</p><section><button id="enable" disabled>通知を許可する</button><button id="now" disabled>今すぐ通知</button><button id="later" disabled>1分後に通知</button><button id="cancel" disabled>予約を取り消す</button><p id="status" role="status">準備中…</p></section><p>1分後に通知を予約したら、アプリを閉じてロックしてみてね。これは育成データに影響しないテストです。</p>
+<script>
+const $=id=>document.getElementById(id);
+let reg,key,sub;
+function status(t){$('status').textContent=t;}
+function buttons(){ $('enable').disabled=!key||!!sub; for(const id of ['now','later','cancel'])$(id).disabled=!sub; }
+async function api(path,body){const r=await fetch('./api/push/'+path,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});if(!r.ok)throw Error('通信エラー: '+r.status);return r.json();}
+function decode(s){const raw=atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+$('enable').onclick=async()=>{try{const p=await Notification.requestPermission();if(p!=='granted')throw Error('通知が許可されていません。端末の設定を確認してね。');sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decode(key)});status('通知を許可したよ！');}catch(e){status(e.message);}finally{buttons();}};
+async function test(delay){try{const r=await api('test',{subscription:sub.toJSON(),delay});status(delay?'1分後の通知を予約したよ。アプリを閉じてOK！':'プッシュサービスに送信したよ。端末で確認してね。');}catch(e){status(e.message);}}
+$('now').onclick=()=>test(0);$('later').onclick=()=>test(60);
+$('cancel').onclick=async()=>{try{await api('cancel',{subscription:sub.toJSON()});status('予約を取り消したよ。');}catch(e){status(e.message);}};
+(async()=>{try{if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw Error('通知非対応、またはホーム画面から開いていません。');await navigator.serviceWorker.register('./sw.js');reg=await navigator.serviceWorker.ready;key=(await api('key')).publicKey;sub=await reg.pushManager.getSubscription();if(Notification.permission!=='granted')sub=null;status(sub?'通知を送れる状態だよ。':'通知を許可するボタンを押してね。');buttons();}catch(e){status(e.message+' LIFEBOOKの実験版URLから開いてね。');}})();
+</script></body></html>
