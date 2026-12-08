@@ -311,6 +311,27 @@ input[type=text],select{font-family:inherit;font-size:16px;width:100%;padding:8p
 .gbody canvas.gc{width:100%;image-rendering:pixelated;image-rendering:crisp-edges;border:3px solid var(--ink);touch-action:none;box-shadow:0 4px 0 var(--ink)}
 .gbody .cards,.gbody .choices,.gbody .say{width:100%}
 
+
+/* Keep the game shell within the visible screen; scrolling belongs to sheets. */
+html,body{width:100%;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;height:100%;touch-action:manipulation}
+#app{height:100%;height:100dvh;max-height:100%;min-height:0;overflow:hidden;touch-action:manipulation}
+#app .hud,#app .meters,#app .status,#app .nav{flex-shrink:0}
+#app .screen{min-height:0;flex:1 1 0;overflow:hidden}
+#app .screen canvas{min-height:0;min-width:0}
+#app .dock{max-height:38%;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#app .nav{touch-action:none}
+#app button{touch-action:manipulation}
+.veil .body,.gbody,.title.pwa-onboarding{touch-action:pan-y;overscroll-behavior:contain}
+input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px;touch-action:manipulation}
+.memo-open{flex:none;background:#382b50;color:var(--paper);border:1px solid #77628d;padding:5px 7px;font-size:11px;line-height:1.2;border-radius:6px}
+.memo-open:active{background:#5b4775}
+.memo-input{display:block;width:100%;min-height:120px;resize:vertical;padding:12px;border:2px solid var(--ink);border-radius:8px;background:#fffaf0;color:var(--ink);font-family:system-ui,sans-serif;font-size:16px;line-height:1.5;user-select:text;-webkit-user-select:text}
+.memo-foot{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin:5px 0 12px}
+.memo-error{min-height:1.3em;color:#a12d49;font-size:12px}
+.veil.feedback-open{top:var(--memo-top,0px);bottom:auto;height:var(--memo-height,100dvh)}
+.veil.feedback-open .sheet{max-height:calc(100% - 24px)}
+@media(max-height:680px){#app{gap:5px;padding-top:calc(var(--sat) + 4px);padding-bottom:calc(var(--sab) + 4px)}#app .btn{min-height:40px;padding:3px 2px;gap:1px}#app .btn canvas{width:20px;height:20px}#app .nav button{padding:4px 0}}
 </style>
 </head>
 <body>
@@ -319,6 +340,7 @@ input[type=text],select{font-family:inherit;font-size:16px;width:100%;padding:8p
     <div class="who"><div class="name" id="pname">おまえっち</div><div class="sub" id="psub"></div></div>
     <div class="coins" id="coinbox"><i></i><span id="coinN">0</span></div>
     <div class="clock" id="clock"><div class="t" id="clockT">--:--</div><div class="d" id="clockD"></div></div>
+    <button type="button" class="memo-open" id="memo-open" aria-label="改善メモを開く">改善<br>メモ</button>
   </div>
   <div class="screen">
     <canvas id="scene"></canvas>
@@ -1613,7 +1635,66 @@ function deathCard(r){const p=pet;const c=tombCanvas();c.style.width='96px';c.st
 
 // ---------- HUD & dock ----------
 function iconEl(name){return iconCanvas(name);}
+
+const MEMO_DRAFT='omaecchi.feedback.draft.v1';
+let memoSending=false,memoMemory=null;
+function installGameTouchGuards(){
+  const app=$('#app');
+  let lastEnd=0,lastX=0,lastY=0;
+  app.addEventListener('touchend',e=>{
+    const t=e.changedTouches[0];if(!t||e.touches.length)return;
+    const now=performance.now();
+    if(now-lastEnd<300&&Math.hypot(t.clientX-lastX,t.clientY-lastY)<28){
+      // CSS touch-action removes double-tap zoom; prevent native selection/zoom
+      // on noninteractive areas without swallowing legitimate repeated care taps.
+      if(!e.target.closest('button,input,textarea,select,a,.dock'))e.preventDefault();
+    }
+    lastEnd=now;lastX=t.clientX;lastY=t.clientY;
+  },{passive:false});
+  app.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+  app.addEventListener('touchmove',e=>{if(!e.target.closest('.dock'))e.preventDefault();},{passive:false});
+  const reset=()=>{if(!document.querySelector('.veil')&&!document.querySelector('.gamefs')&&window.scrollY)window.scrollTo(0,0);};
+  window.addEventListener('scroll',reset,{passive:true});
+  window.addEventListener('pageshow',reset);
+}
+function memoDraft(){
+  if(memoMemory)return memoMemory;
+  try{const d=JSON.parse(localStorage.getItem(MEMO_DRAFT));if(d&&typeof d.text==='string'&&typeof d.id==='string')return d;}catch{}
+  return {id:crypto.randomUUID(),text:''};
+}
+function keepMemo(d){memoMemory=d;try{localStorage.setItem(MEMO_DRAFT,JSON.stringify(d));}catch{}}
+function clearMemo(){memoMemory=null;try{localStorage.removeItem(MEMO_DRAFT);}catch{}}
+async function submitFeedback(d){
+  const r=await fetch('./api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:d.id,message:d.text.trim()}),cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error(r.status===429?'送信が混み合っています。少し時間をおいて試してね。':'送信できませんでした。メモは残してあります。');
+  const data=await r.json();if(data.ok!==true)throw Error('送信を確認できませんでした。');
+}
+function showFeedback(){
+  if(modalOpen||inGame||inDigest)return;
+  let d=memoDraft();
+  const input=el('textarea',{cls:'memo-input',maxlength:'2000',rows:'5',placeholder:'ここが使いづらい、こんな機能が欲しい…','aria-label':'改善メモ'});
+  input.value=d.text;
+  const count=el('span',{},d.text.length+'/2000'),err=el('p',{cls:'memo-error',role:'status'});
+  const send=el('button',{cls:'pbtn',type:'button'},'送信する');
+  const sync=()=>{send.disabled=memoSending||!input.value.trim();count.textContent=input.value.length+'/2000';};
+  input.addEventListener('input',()=>{d={id:crypto.randomUUID(),text:input.value};keepMemo(d);err.textContent='';sync();});
+  const fit=()=>{const v=window.visualViewport;if(v){document.documentElement.style.setProperty('--memo-height',v.height+'px');document.documentElement.style.setProperty('--memo-top',v.offsetTop+'px');}};
+  const cleanup=()=>{window.visualViewport?.removeEventListener('resize',fit);window.visualViewport?.removeEventListener('scroll',fit);document.documentElement.style.removeProperty('--memo-height');document.documentElement.style.removeProperty('--memo-top');window.scrollTo(0,0);};
+  const body=el('div',{},el('p',{},'遊んでいて気になったことを、気軽に送ってね。'),input,el('div',{cls:'memo-foot'},el('span',{},'ログイン不要'),count),send,err);
+  modal('改善メモ',body,{center:true,onClose:cleanup});
+  $('#veil').classList.add('feedback-open');window.visualViewport?.addEventListener('resize',fit);window.visualViewport?.addEventListener('scroll',fit);fit();sync();
+  send.addEventListener('click',async()=>{
+    if(memoSending||!input.value.trim())return;
+    const submitted={...d,text:input.value};keepMemo(submitted);memoSending=true;input.disabled=true;send.textContent='送信中…';err.textContent='';sync();
+    try{await submitFeedback(submitted);if(memoDraft().id===submitted.id)clearMemo();if(body.isConnected){closeModal();}toast('改善メモを送信したよ！');}
+    catch(e){if(body.isConnected)err.textContent=e.message||'送信できませんでした。もう一度試してね。';else toast('送信できませんでした。メモは残っています。');}
+    finally{memoSending=false;input.disabled=false;send.textContent='送信する';sync();}
+  });
+}
+
 function buildStatic(){
+  $('#memo-open').addEventListener('click',showFeedback);
+  installGameTouchGuards();
   const mt=$('#meters');for(const k in GAUGES)mt.append(el('div',{cls:'meter',id:'m_'+k},el('div',{cls:'lab'},iconEl(k),GAUGES[k]),el('div',{cls:'bar'},el('i'))));
   const nav=$('#nav');[['zukan','star','ずかん'],['status','stat','ステータス'],['log','log','きろく'],['graves','grave','おはか'],['settings','gear','せってい']].forEach(([id,ic,lab])=>nav.append(el('button',{on:{click:()=>{snd('tap');openScreen(id)}}},iconEl(ic),el('span',{},lab),el('span',{cls:'dot',id:'dot_'+id}))));
   cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const sc=Math.min(r.width/W,r.height/H);const ox=(r.width-W*sc)/2,oy=(r.height-H*sc)/2;onSceneTap((e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc);});
