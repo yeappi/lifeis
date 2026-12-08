@@ -1852,7 +1852,8 @@ function pushRead(k,fallback){try{return JSON.parse(localStorage.getItem(k))||fa
 function pushWrite(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}}
 function pushTrack(p){
   let t=pushRead(PUSH_TRACK,{});
-  if(t.born!==p.born||t.stage!==p.stage)t={born:p.born,stage:p.stage,counts:{},low:{},dying:!!p.dying,cycle:0};
+  const identity=p.pushIdentity||p.born;
+  if(t.born!==identity||t.stage!==p.stage)t={born:identity,stage:p.stage,counts:{},low:{},dying:!!p.dying,cycle:0};
   for(const k of Object.keys(GAUGES)){
     if(p.g[k]<=35)t.low[k]=true;
     if(t.low[k]&&p.g[k]>=45){t.counts[k]=(t.counts[k]||0)+1;t.low[k]=false;}
