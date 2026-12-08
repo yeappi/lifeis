@@ -1733,7 +1733,7 @@ function showSettings(){const opts=[];for(let m=0;m<24*60;m+=30)opts.push(m);con
     el('p',{cls:'muted'},'左：寝る時刻／右：起きる時刻。おやすみは1日最大10時間。'),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.sound=!S.settings.sound;save();e.target.textContent='効果音：'+(S.settings.sound?'オン':'オフ');}}},'効果音：'+(S.settings.sound?'オン':'オフ')),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.dev=!S.settings.dev;save();updateDev();e.target.textContent='テスト用の倍速：'+(S.settings.dev?'表示':'非表示');}}},'テスト用の倍速：'+(S.settings.dev?'表示':'非表示')),el('div',{style:'height:14px'}),
-    el('button',{cls:'pbtn sub',on:{click:()=>{save();location.href='./push-test.html';}}},'通知の設定'),el('div',{style:'height:14px'}),
+    el('button',{id:'push-toggle',cls:'pbtn sub',on:{click:e=>togglePetNotifications(e.currentTarget)}},pushLabel()),el('div',{style:'height:14px'}),
     el('button',{id:'pwa-update-button',cls:'pbtn sub',on:{click:e=>updatePwa(e.currentTarget)}},pwaUpdateReady?'最新版に更新する':'アプリを更新'),el('p',{cls:'muted'},'ホーム画面から削除せず、セーブデータを残したまま更新できます。'),el('div',{style:'height:8px'}),
     pwaIOS()&&!pwaStandalone()?el('button',{cls:'pbtn sub',on:{click:()=>modal('ホーム画面に追加',installGuide(()=>closeModal()),{center:true})}},'ホーム画面への追加方法'):null,
     el('p',{},'セーブデータ'),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:exportSave}},'書き出す'),el('button',{cls:'pbtn sub',on:{click:()=>file.click()}},'読み込む')),file,
@@ -1869,9 +1869,110 @@ function forecastPush(cfg,track,realNow=Date.now()){
       .filter(j=>{counts[j.kind]=(counts[j.kind]||0)+1;return counts[j.kind]<= (['evolve','event'].includes(j.kind)?2:1);}).slice(0,16);
   }finally{S=actualS;pet=actualPet;}
 }
+
+const PUSH_DEVICE_MODE='device-v1',PUSH_PROMPT='omaecchi.push.prompt.v3';
+const PUSH_GROUPS={care:true,danger:true,growth:true,events:true};
+let pushBusy=false,pushPreparation=null,pushMigrationRetry=0;
+function pushSupported(){return 'Notification'in window&&'PushManager'in window&&'serviceWorker'in navigator&&(!pwaIOS()||pwaStandalone());}
+function pushLabel(){
+  const c=pushRead(PUSH_CONFIG,null);
+  if(c?.enabled&&pushSupported()&&Notification.permission==='granted')return '通知：オン';
+  return c?.enabled?'通知：オフ（端末で未許可）':'通知：オフ';
+}
+function refreshPushLabel(){const b=document.getElementById('push-toggle');if(b)b.textContent=pushLabel();}
+async function pushApi(action,body,token,keepalive=false){
+  const r=await fetch('./api/push?action='+action,{cache:'no-store',...(body?{method:'POST',keepalive,headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify(body)}:{})});
+  if(!r.ok)throw Error(r.status===429?'通知サーバーが混み合っています。もう一度試してね。':r.status===401?'通知の接続を更新してね。':'通知の通信に失敗しました（'+r.status+'）');
+  return r.json();
+}
+function preparePush(){
+  if(!pushSupported())return Promise.reject(Error('この端末では通知を利用できません。'));
+  if(!pushPreparation){
+    pushPreparation=Promise.all([
+      navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready),
+      pushApi('key')
+    ]).then(([reg,data])=>({reg,key:data.publicKey})).catch(e=>{pushPreparation=null;throw e;});
+  }
+  return pushPreparation;
+}
+function decodePushKey(s){const raw=atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+function pushRevision(){
+  const revision=Math.max(Date.now(),(Number(localStorage.getItem('omaecchi.push.revision'))||0)+1);
+  localStorage.setItem('omaecchi.push.revision',String(revision));return revision;
+}
+async function sendPetPlan(cfg,jobs,keepalive=false){
+  const revision=pushRevision();
+  try{
+    await pushApi('plan',{subscription:cfg.subscription,revision,jobs},cfg.token,keepalive);
+    if(revision===Number(localStorage.getItem('omaecchi.push.revision'))){
+      pushLastSuccess=Date.now();pushWrite('omaecchi.push.last',{at:pushLastSuccess,count:jobs.length,next:jobs[0]?.due||null});
+    }
+  }catch(e){
+    if(revision===Number(localStorage.getItem('omaecchi.push.revision')))pushWrite('omaecchi.push.last',{error:e.message,at:Date.now()});
+    throw e;
+  }
+}
+async function enablePetNotifications(ask=true){
+  if(pushBusy)throw Error('通知を設定中です。');
+  if(!pushSupported())throw Error(pwaIOS()?'ホーム画面に追加してから通知をオンにしてね。':'この端末は通知に対応していません。');
+  pushBusy=true;
+  try{
+    // Request permission directly from the button gesture, before any network await.
+    const permission=Notification.permission==='default'&&ask?await Notification.requestPermission():Notification.permission;
+    if(permission!=='granted')throw Error(permission==='denied'?'端末の設定 → 通知 → おまえっちで許可してね。':'通知は許可されていません。');
+    const {reg,key}=await preparePush();
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){if(!ask)throw Error('通知をもう一度オンにしてね。');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodePushKey(key)});}
+    const subscription=sub.toJSON(),enrolled=await pushApi('register',{subscription});
+    if(typeof enrolled.token!=='string'||!enrolled.token.startsWith('dev1.'))throw Error('通知の認証に失敗しました。');
+    const cfg={enabled:true,mode:PUSH_DEVICE_MODE,token:enrolled.token,subscription,groups:{...PUSH_GROUPS},quiet:true};
+    const track=pet?.alive?pushTrack(pet):{};
+    const jobs=forecastPush(cfg,track,Date.now());
+    await sendPetPlan(cfg,jobs);
+    localStorage.setItem(PUSH_CONFIG,JSON.stringify(cfg));
+    localStorage.setItem(PUSH_PROMPT,'1');
+    try{sessionStorage.removeItem('omaecchi-push-code');}catch{}
+    pushLastAttempt=Date.now();pushLastSignature='';
+  }finally{pushBusy=false;refreshPushLabel();}
+}
+async function disablePetNotifications(){
+  if(pushBusy)throw Error('通知を設定中です。');
+  pushBusy=true;
+  try{
+    const cfg=pushRead(PUSH_CONFIG,null);
+    if(cfg?.subscription){
+      // Old installs can also be disabled without their old experiment code.
+      const token=cfg.mode===PUSH_DEVICE_MODE?cfg.token:(await pushApi('register',{subscription:cfg.subscription})).token;
+      await sendPetPlan({...cfg,token},[]);
+    }
+    localStorage.removeItem(PUSH_CONFIG);localStorage.removeItem('omaecchi.push.last');
+    localStorage.setItem(PUSH_PROMPT,'1');try{sessionStorage.removeItem('omaecchi-push-code');}catch{}
+    pushLastSignature='';pushLastAttempt=0;pushLastSuccess=0;
+  }finally{pushBusy=false;refreshPushLabel();}
+}
+async function togglePetNotifications(button){
+  if(pushBusy)return;
+  button.disabled=true;
+  try{
+    const c=pushRead(PUSH_CONFIG,null);
+    if(c?.enabled&&(!pushSupported()||Notification.permission==='granted')){await disablePetNotifications();toast('通知をオフにしたよ。');}
+    else if(c?.enabled&&Notification.permission==='denied'){await disablePetNotifications();toast('通知をオフにしたよ。');}
+    else{await enablePetNotifications();toast('育成通知をオンにしたよ！');}
+  }catch(e){toast(e.message||'通知の設定に失敗しました。');}
+  finally{button.disabled=false;button.textContent=pushLabel();}
+}
+function migratePetNotifications(){
+  try{sessionStorage.removeItem('omaecchi-push-code');}catch{}
+  const cfg=pushRead(PUSH_CONFIG,null);
+  if(!cfg?.enabled||cfg.mode===PUSH_DEVICE_MODE||!pushSupported()||Notification.permission!=='granted'||pushBusy||Date.now()-pushMigrationRetry<60000)return;
+  pushMigrationRetry=Date.now();
+  enablePetNotifications(false).catch(()=>{toast('通知を再接続できませんでした。設定からオンにし直してね。');});
+}
+
 function queuePetPush(force=false,clear=false){
-  if(noSave&&!clear)return;
-  const cfg=pushRead(PUSH_CONFIG,null);if(!cfg?.enabled||!cfg.token||!cfg.subscription)return;
+  if((noSave||pushBusy)&&!clear)return;
+  const cfg=pushRead(PUSH_CONFIG,null);if(!cfg?.enabled||cfg.mode!==PUSH_DEVICE_MODE||!cfg.token||!cfg.subscription)return;
+  if(!clear&&(!pushSupported()||Notification.permission!=='granted'))return;
   const now=Date.now(),p=pet;
   const track=p&&p.alive?pushTrack(p):null;
   const sig=JSON.stringify([p?.born,p?.stage,p?.alive,p?.stageStart,p?.sleeping,p?.outing?.start,p?.dying,p?.aid?.length,p?.recoverUntil,p?.ev?.pending?.id,p?.poop,p?.g&&Object.values(p.g).map(v=>Math.floor(v/10)),S.settings.bed,S.settings.wake,S.clock.speed,S._spd,S.room.placed,cfg.groups,cfg.quiet,track?.counts]);
@@ -1879,11 +1980,7 @@ function queuePetPush(force=false,clear=false){
   if(!force&&(now-pushLastAttempt<15000||((sig===pushLastSignature||now-pushLastAttempt<15000)&&now-pushLastSuccess<180000)))return;
   let jobs;try{jobs=clear?[]:forecastPush(cfg,track||{},now);}catch(e){console.warn('push forecast failed',e.name);return;}
   pushLastAttempt=now;pushLastSignature=sig;
-  const revision=Math.max(now,(Number(localStorage.getItem('omaecchi.push.revision'))||0)+1);
-  localStorage.setItem('omaecchi.push.revision',String(revision));
-  fetch('./api/push?action=plan',{method:'POST',cache:'no-store',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.token},body:JSON.stringify({subscription:cfg.subscription,revision,jobs})})
-    .then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);if(revision===Number(localStorage.getItem('omaecchi.push.revision'))){pushLastSuccess=Date.now();pushWrite('omaecchi.push.last',{at:pushLastSuccess,count:jobs.length,next:jobs[0]?.due||null});}})
-    .catch(e=>{if(revision===Number(localStorage.getItem('omaecchi.push.revision')))pushWrite('omaecchi.push.last',{error:e.message,at:Date.now()});});
+  sendPetPlan(cfg,jobs,true).catch(()=>{});
 }
 
 // ---------- tabs lock / ios ----------
@@ -1905,25 +2002,27 @@ function installGuide(onContinue){
     guideStep(1,'Safariで開く',safari?'いまSafariで開いています。次へ進もう。':'アプリ内ブラウザのメニューからSafariで開いてね。'),
     !safari?el('button',{cls:'pbtn sub',on:{click:async()=>{try{await navigator.clipboard.writeText(new URL('./',location.href).href);toast('URLをコピーしたよ。Safariに貼り付けてね。');}catch{prompt('Safariで開くURL',new URL('./',location.href).href);}}}},'URLをコピー'):null,
     guideStep(2,'ホーム画面に追加','共有ボタン（四角から上向き矢印）→「ホーム画面に追加」→「追加」。Webアプリとして開く項目があればオン。'),
-    guideStep(3,'アイコンから起動','おまえっちを開き、通知の設定をしてね。'),
+    guideStep(3,'アイコンから起動','おまえっちを開き、通知を許可してね。'),
     el('p',{cls:'pwa-small'},'ブラウザとホーム画面版ではセーブ領域が異なる場合があります。先に追加して遊ぶのがおすすめ。'),
     el('button',{cls:'pbtn sub',on:{click:()=>{try{localStorage.setItem(PWA_GUIDE,'browser');}catch{}onContinue();}}},'今はブラウザで遊ぶ'));
   return panel;
 }
 function iosHint(next){
-  if(!pwaStandalone()){next&&next();return;}
-  const supported='Notification'in window&&'PushManager'in window&&'serviceWorker'in navigator;
+  if(!pwaStandalone()||!pushSupported()){next&&next();return;}
   const config=pushRead(PUSH_CONFIG,null);
-  let seen=false;try{seen=!!localStorage.getItem(PWA_GUIDE+'-notice');}catch{}
-  if(!supported||seen||(config?.enabled&&Notification.permission==='granted')){next&&next();return;}
-  const done=()=>{try{localStorage.setItem(PWA_GUIDE+'-notice','1');}catch{}};
-  modal('おまえっちからのお知らせ',el('div',{},
-    el('p',{},'おなかがすいたとき、進化したとき、ピンチのときに通知でお知らせするよ。'),
-    guideStep(1,'ホーム画面への追加','できてるよ！'),
-    guideStep(2,'通知を設定する',Notification.permission==='denied'?'iPhoneの設定 → 通知 → おまえっちで許可してね。':'次の画面で通知を許可して、育成通知を有効にしよう。'),
-    el('button',{cls:'pbtn',on:{click:()=>{done();save();location.href='./push-test.html';}}},'通知を設定する'),
-    el('button',{cls:'pbtn sub',on:{click:()=>closeModal()}},'あとで設定する')),
-    {center:true,onClose:()=>{done();next&&next();}});
+  let seen=false;try{seen=!!localStorage.getItem(PUSH_PROMPT);}catch{}
+  if(seen||config?.enabled){next&&next();return;}
+  const error=el('p',{cls:'muted',role:'status',style:'color:#9d2948'});
+  const later=el('button',{cls:'pbtn sub',on:{click:()=>closeModal()}},'あとで');
+  const allow=el('button',{cls:'pbtn',on:{click:async()=>{
+    if(pushBusy)return;allow.disabled=true;later.disabled=true;allow.textContent='設定中…';error.textContent='';
+    try{await enablePetNotifications();closeModal();toast('育成通知をオンにしたよ！');}
+    catch(e){error.textContent=e.message||'通知の設定に失敗しました。';allow.disabled=false;later.disabled=false;allow.textContent='通知を許可する';}
+  }}},'通知を許可する');
+  modal('お世話の時間をお知らせ',el('div',{},
+    el('p',{},'おなかがすいたときや進化したとき、ピンチのときにおまえっちからお知らせが届くよ。'),
+    el('p',{cls:'muted'},'おやすみ時間中は通知を控えるよ。あとから設定でオフにできます。'),
+    allow,later,error),{center:true,closable:false,onClose:()=>{try{localStorage.setItem(PUSH_PROMPT,'1');}catch{}next&&next();}});
 }
 let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaLastCheck=0;
 function announcePwaUpdate(){
@@ -1993,6 +2092,9 @@ function start(){
   let guideSeen=false;try{guideSeen=localStorage.getItem(PWA_GUIDE)==='browser';}catch{}
   if(pwaIOS()&&!pwaStandalone()&&!guideSeen){tt.classList.add('pwa-onboarding');tt.append(installGuide(begin));}else tt.addEventListener('click',begin);
   initPwaUpdates();
+  if(pushSupported())preparePush().catch(()=>{});
+  migratePetNotifications();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshPushLabel();migratePetNotifications();}});
   try{queuePetPush(true);}catch{}
 }
 window.addEventListener('DOMContentLoaded',start);
