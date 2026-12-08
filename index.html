@@ -231,6 +231,12 @@ input[type=text],select{font-family:inherit;font-size:16px;width:100%;padding:8p
 .title h1{font-weight:normal;font-size:36px;margin:0;letter-spacing:.1em;color:var(--yellow);text-shadow:3px 3px 0 #8a3a5c}
 .title p{margin:0;opacity:.7;font-size:12px}
 .title.hide{opacity:0;pointer-events:none}
+.title.pwa-onboarding{justify-content:flex-start;overflow:auto;padding:calc(var(--sat, 0px) + 16px) 16px calc(var(--sab, 0px) + 20px);gap:8px}
+.title.pwa-onboarding canvas{width:88px;flex-shrink:0}.title.pwa-onboarding h1{font-size:26px}.title.pwa-onboarding>p{display:none}
+.pwa-guide{width:min(100%,390px);background:#f5e9f4;color:#30213e;padding:16px;border:3px solid #392747;border-radius:16px;box-shadow:0 5px 0 #130d21;text-align:left;flex-shrink:0}
+.pwa-guide h2{font-size:20px;margin:0 0 10px;text-align:center}.pwa-guide p{font-size:14px;opacity:1;margin:8px 0 12px;line-height:1.6}
+.pwa-step{display:flex;align-items:flex-start;gap:10px;margin:12px 0;text-align:left}.pwa-num{background:#8763bb;color:#fff;border-radius:50%;flex:none;width:28px;height:28px;display:grid;place-items:center}.pwa-step small{display:block;font-size:12px;line-height:1.55;margin-top:3px;opacity:.85}
+.pwa-guide .pwa-small{font-size:11px;color:#655670}.pwa-guide button{margin-top:8px}
 
 @media (max-height:760px){.btn{min-height:48px;padding:4px 2px;font-size:11px}.btn canvas{width:20px;height:20px}.meter .lab{font-size:10px}}
 @media (max-height:700px){
@@ -1728,6 +1734,8 @@ function showSettings(){const opts=[];for(let m=0;m<24*60;m+=30)opts.push(m);con
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.sound=!S.settings.sound;save();e.target.textContent='効果音：'+(S.settings.sound?'オン':'オフ');}}},'効果音：'+(S.settings.sound?'オン':'オフ')),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.dev=!S.settings.dev;save();updateDev();e.target.textContent='テスト用の倍速：'+(S.settings.dev?'表示':'非表示');}}},'テスト用の倍速：'+(S.settings.dev?'表示':'非表示')),el('div',{style:'height:14px'}),
     el('button',{cls:'pbtn sub',on:{click:()=>{save();location.href='./push-test.html';}}},'通知の設定'),el('div',{style:'height:14px'}),
+    el('button',{id:'pwa-update-button',cls:'pbtn sub',on:{click:e=>updatePwa(e.currentTarget)}},pwaUpdateReady?'最新版に更新する':'アプリを更新'),el('p',{cls:'muted'},'ホーム画面から削除せず、セーブデータを残したまま更新できます。'),el('div',{style:'height:8px'}),
+    pwaIOS()&&!pwaStandalone()?el('button',{cls:'pbtn sub',on:{click:()=>modal('ホーム画面に追加',installGuide(()=>closeModal()),{center:true})}},'ホーム画面への追加方法'):null,
     el('p',{},'セーブデータ'),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:exportSave}},'書き出す'),el('button',{cls:'pbtn sub',on:{click:()=>file.click()}},'読み込む')),file,
     el('p',{cls:'muted'},'ブラウザの都合で消えることがあるので、ときどき書き出しておくと安心。'),
     el('div',{style:'height:8px'}),el('button',{cls:'pbtn red',on:{click:()=>{if(confirm('すべてのデータ（図鑑・おはか・家具も）を消して最初からにしますか？'))wipeAll();}}},'すべてリセット'),
@@ -1883,8 +1891,84 @@ const TAB_ID=Math.random().toString(36).slice(2);
 function claimTab(){try{localStorage.setItem('omaecchi.tab',JSON.stringify({id:TAB_ID,t:Date.now()}));}catch(e){}}
 function tabWatch(){window.addEventListener('storage',e=>{if(e.key==='omaecchi.tab'&&e.newValue){const o=JSON.parse(e.newValue);if(o.id!==TAB_ID&&!noSave){noSave=true;showTabLock();}}});}
 function showTabLock(){document.body.append(el('div',{cls:'title'},el('h1',{style:'font-size:22px'},'別のタブで開いています'),el('p',{},'データが混ざらないように、こっちは止めました'),el('button',{cls:'pbtn',style:'width:auto;margin-top:14px',on:{click:()=>location.reload()}},'こっちで遊ぶ')));}
-function iosHint(next){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);const sa=window.navigator.standalone||matchMedia('(display-mode: standalone)').matches;if(!ios||sa||S.iosHinted){next&&next();return;}S.iosHinted=true;save();
-  modal('ホーム画面に追加してね',el('div',{},el('p',{},'iPhoneは、Safariで遊ぶのとホーム画面のアプリで遊ぶのとで、データが別々になります。'),el('p',{},'共有ボタン →「ホーム画面に追加」から開いて遊ぶのがおすすめ。データも消えにくくなります。'),el('button',{cls:'pbtn',on:{click:()=>closeModal()}},'わかった')),{center:true,onClose:()=>next&&next()});}
+
+const PWA_GUIDE='omaecchi.pwa.guide.v2';
+function pwaStandalone(){return !!(navigator.standalone||matchMedia('(display-mode: standalone)').matches);}
+function pwaIOS(){return /iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);}
+function pwaSafari(){return /Safari/.test(navigator.userAgent)&&!/CriOS|FxiOS|EdgiOS|OPiOS|GSA|Line\/|Instagram|FBAN|FBAV/.test(navigator.userAgent);}
+function guideStep(n,title,desc){return el('div',{cls:'pwa-step'},el('b',{cls:'pwa-num'},String(n)),el('div',{},el('b',{},title),el('small',{},desc)));}
+function installGuide(onContinue){
+  const safari=pwaSafari(),panel=el('div',{cls:'pwa-guide'});
+  panel.addEventListener('click',e=>e.stopPropagation());
+  panel.append(el('h2',{},'ホーム画面で育てよう'),
+    el('p',{},'お世話の時間になったら、おまえっちからお知らせが届くよ。'),
+    guideStep(1,'Safariで開く',safari?'いまSafariで開いています。次へ進もう。':'アプリ内ブラウザのメニューからSafariで開いてね。'),
+    !safari?el('button',{cls:'pbtn sub',on:{click:async()=>{try{await navigator.clipboard.writeText(new URL('./',location.href).href);toast('URLをコピーしたよ。Safariに貼り付けてね。');}catch{prompt('Safariで開くURL',new URL('./',location.href).href);}}}},'URLをコピー'):null,
+    guideStep(2,'ホーム画面に追加','共有ボタン（四角から上向き矢印）→「ホーム画面に追加」→「追加」。Webアプリとして開く項目があればオン。'),
+    guideStep(3,'アイコンから起動','おまえっちを開き、通知の設定をしてね。'),
+    el('p',{cls:'pwa-small'},'ブラウザとホーム画面版ではセーブ領域が異なる場合があります。先に追加して遊ぶのがおすすめ。'),
+    el('button',{cls:'pbtn sub',on:{click:()=>{try{localStorage.setItem(PWA_GUIDE,'browser');}catch{}onContinue();}}},'今はブラウザで遊ぶ'));
+  return panel;
+}
+function iosHint(next){
+  if(!pwaStandalone()){next&&next();return;}
+  const supported='Notification'in window&&'PushManager'in window&&'serviceWorker'in navigator;
+  const config=pushRead(PUSH_CONFIG,null);
+  let seen=false;try{seen=!!localStorage.getItem(PWA_GUIDE+'-notice');}catch{}
+  if(!supported||seen||(config?.enabled&&Notification.permission==='granted')){next&&next();return;}
+  const done=()=>{try{localStorage.setItem(PWA_GUIDE+'-notice','1');}catch{}};
+  modal('おまえっちからのお知らせ',el('div',{},
+    el('p',{},'おなかがすいたとき、進化したとき、ピンチのときに通知でお知らせするよ。'),
+    guideStep(1,'ホーム画面への追加','できてるよ！'),
+    guideStep(2,'通知を設定する',Notification.permission==='denied'?'iPhoneの設定 → 通知 → おまえっちで許可してね。':'次の画面で通知を許可して、育成通知を有効にしよう。'),
+    el('button',{cls:'pbtn',on:{click:()=>{done();save();location.href='./push-test.html';}}},'通知を設定する'),
+    el('button',{cls:'pbtn sub',on:{click:()=>closeModal()}},'あとで設定する')),
+    {center:true,onClose:()=>{done();next&&next();}});
+}
+let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaLastCheck=0;
+function announcePwaUpdate(){
+  if(pwaUpdateReady)return;pwaUpdateReady=true;
+  toast('新しいバージョンがあります。せってい → アプリを更新');
+  const b=document.getElementById('pwa-update-button');if(b)b.textContent='最新版に更新する';
+}
+function watchPwaRegistration(reg){
+  pwaRegistration=reg;
+  const watch=w=>{if(!w)return;const change=()=>{if((w.state==='installed'||w.state==='activated')&&navigator.serviceWorker.controller)announcePwaUpdate();};w.addEventListener('statechange',change);change();};
+  if(reg.waiting)watch(reg.waiting);
+  reg.addEventListener('updatefound',()=>watch(reg.installing));
+  let old=navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{const current=navigator.serviceWorker.controller;if(old&&current!==old)announcePwaUpdate();old=current;});
+}
+async function checkPwaUpdate(){
+  if(!pwaRegistration||document.hidden||Date.now()-pwaLastCheck<60000)return;
+  pwaLastCheck=Date.now();try{await pwaRegistration.update();}catch{}
+}
+function waitForPwaActivation(w){
+  if(!w||w.state==='activated'||w.state==='redundant')return Promise.resolve();
+  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{w.removeEventListener('statechange',onState);reject(Error('更新に時間がかかっています'));},15000);function onState(){if(w.state==='activated'||w.state==='redundant'){clearTimeout(timer);w.removeEventListener('statechange',onState);resolve();}}w.addEventListener('statechange',onState);onState();});
+}
+async function updatePwa(button){
+  if(pwaUpdating)return;pwaUpdating=true;button.disabled=true;button.textContent='更新を確認中…';
+  try{
+    if(!navigator.onLine)throw Error('ネットに接続してから更新してね。');
+    if('serviceWorker'in navigator){
+      const reg=pwaRegistration||await navigator.serviceWorker.getRegistration();
+      if(reg){await reg.update();const w=reg.installing||reg.waiting;if(w){w.postMessage({type:'SKIP_WAITING'});await waitForPwaActivation(w);}}
+    }
+    const url=new URL('./index.html',location.href);url.searchParams.set('__update_probe',String(Date.now()));
+    const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('最新版を取得できませんでした。');
+    const html=await r.text();if(!html.includes('おまえっち'))throw Error('最新版を確認できませんでした。');
+    save();try{queuePetPush(true);}catch{}
+    const target=new URL('./',location.href);target.searchParams.set('updated',String(Date.now()));
+    location.replace(target.href);
+  }catch(e){toast(e.message||'更新できませんでした');button.disabled=false;button.textContent='アプリを更新';pwaUpdating=false;}
+}
+function initPwaUpdates(){
+  if(!('serviceWorker'in navigator)||location.protocol!=='https:')return;
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{watchPwaRegistration(reg);checkPwaUpdate();}).catch(()=>{});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkPwaUpdate();});
+  setInterval(checkPwaUpdate,600000);
+}
 
 // ---------- loop ----------
 let saveTimer=0,pendingAway=null,lastClaim=0;
@@ -1905,8 +1989,10 @@ function start(){
   window.addEventListener('pagehide',()=>{if(noSave)return;S.awayFrom=vnow();save();try{queuePetPush(true);}catch{}});
   setInterval(tick,250);const loop=t=>{render(t);requestAnimationFrame(loop);};requestAnimationFrame(loop);
   const tt=$('#title');const tc=charCanvas({type:'blob',body:'round',col:['#ffeef4','#f2c6d6'],acc:['halo','wings']},'happy');tt.prepend(tc);
-  tt.addEventListener('click',()=>{snd('happy');tt.classList.add('hide');setTimeout(()=>tt.remove(),600);iosHint(()=>{if(!pet&&!S.graves.length&&!modalOpen)setTimeout(askName,400);});if(S.firstRun){S.firstRun=false;save();}});
-  if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const begin=()=>{if(tt.classList.contains('hide'))return;snd('happy');tt.classList.add('hide');setTimeout(()=>tt.remove(),600);iosHint(()=>{if(!pet&&!S.graves.length&&!modalOpen)setTimeout(askName,400);});if(S.firstRun){S.firstRun=false;save();}};
+  let guideSeen=false;try{guideSeen=localStorage.getItem(PWA_GUIDE)==='browser';}catch{}
+  if(pwaIOS()&&!pwaStandalone()&&!guideSeen){tt.classList.add('pwa-onboarding');tt.append(installGuide(begin));}else tt.addEventListener('click',begin);
+  initPwaUpdates();
   try{queuePetPush(true);}catch{}
 }
 window.addEventListener('DOMContentLoaded',start);
