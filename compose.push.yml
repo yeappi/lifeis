@@ -1,0 +1,15 @@
+services:
+  omaecchi-push:
+    build:
+      context: .
+      dockerfile: push-server/Dockerfile
+    restart: unless-stopped
+    environment:
+      PUSH_API_URL: ${PUSH_API_URL:-https://lifeis-seven.vercel.app/api/push}
+      PUSH_WORKER_TOKEN: ${PUSH_WORKER_TOKEN:-}
+    volumes:
+      - push_data:/data
+    mem_limit: 256m
+    cpus: 0.5
+volumes:
+  push_data:
