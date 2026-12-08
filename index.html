@@ -1855,8 +1855,10 @@ function forecastPush(cfg,track,realNow=Date.now()){
     // A predicted death makes later, deferred low-priority reminders obsolete.
     const all=[...jobs.values()],death=all.find(j=>j.kind==='death');
     const priority={death:0,pre_death:1,dying:2,pre_dying:3,hatch:4,evolve:5,outing:6,event:7,omen:8,hun:9,cln:9,eng:9,mood:9};
+    const counts={};
     return all.filter(j=>!death||j===death||j.due<death.due)
-      .sort((a,b)=>a.due-b.due||priority[a.kind]-priority[b.kind]).slice(0,16);
+      .sort((a,b)=>a.due-b.due||priority[a.kind]-priority[b.kind])
+      .filter(j=>{counts[j.kind]=(counts[j.kind]||0)+1;return counts[j.kind]<= (['evolve','event'].includes(j.kind)?2:1);}).slice(0,16);
   }finally{S=actualS;pet=actualPet;}
 }
 function queuePetPush(force=false,clear=false){
@@ -1865,14 +1867,15 @@ function queuePetPush(force=false,clear=false){
   const now=Date.now(),p=pet;
   const track=p&&p.alive?pushTrack(p):null;
   const sig=JSON.stringify([p?.born,p?.stage,p?.alive,p?.stageStart,p?.sleeping,p?.outing?.start,p?.dying,p?.aid?.length,p?.recoverUntil,p?.ev?.pending?.id,p?.poop,p?.g&&Object.values(p.g).map(v=>Math.floor(v/10)),S.settings.bed,S.settings.wake,S.clock.speed,S._spd,S.room.placed,cfg.groups,cfg.quiet,track?.counts]);
-  if(!force&&(now-pushLastAttempt<5000||((sig===pushLastSignature||now-pushLastAttempt<15000)&&now-pushLastSuccess<180000)))return;
+  if(!clear&&now-pushLastAttempt<1500&&sig===pushLastSignature)return;
+  if(!force&&(now-pushLastAttempt<15000||((sig===pushLastSignature||now-pushLastAttempt<15000)&&now-pushLastSuccess<180000)))return;
   let jobs;try{jobs=clear?[]:forecastPush(cfg,track||{},now);}catch(e){console.warn('push forecast failed',e.name);return;}
   pushLastAttempt=now;pushLastSignature=sig;
   const revision=Math.max(now,(Number(localStorage.getItem('omaecchi.push.revision'))||0)+1);
   localStorage.setItem('omaecchi.push.revision',String(revision));
   fetch('./api/push?action=plan',{method:'POST',cache:'no-store',keepalive:true,headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.token},body:JSON.stringify({subscription:cfg.subscription,revision,jobs})})
     .then(async r=>{if(!r.ok)throw Error('HTTP '+r.status);if(revision===Number(localStorage.getItem('omaecchi.push.revision'))){pushLastSuccess=Date.now();pushWrite('omaecchi.push.last',{at:pushLastSuccess,count:jobs.length,next:jobs[0]?.due||null});}})
-    .catch(e=>{pushLastSignature='';if(revision===Number(localStorage.getItem('omaecchi.push.revision')))pushWrite('omaecchi.push.last',{error:e.message,at:Date.now()});});
+    .catch(e=>{if(revision===Number(localStorage.getItem('omaecchi.push.revision')))pushWrite('omaecchi.push.last',{error:e.message,at:Date.now()});});
 }
 
 // ---------- tabs lock / ios ----------
