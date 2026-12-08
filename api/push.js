@@ -22,16 +22,27 @@ module.exports=async(req,res)=>{
   if(req.method!=='POST')return res.status(405).json({error:'method'});
   const auth=req.headers.authorization||'';
   try{
-    if(action==='claim'){
+    if(action==='claim'||action==='claim-v2'){
       if(!eq(auth,'Bearer '+process.env.PUSH_WORKER_TOKEN))return res.status(401).json({error:'auth'});
-      return res.json({jobs:await rpc('lifeis_push_claim',{})});
+      const jobs=await rpc('lifeis_push_claim',{});
+      if(action==='claim-v2')jobs.push(...await rpc('lifeis_push_claim_plans',{}));
+      return res.json({jobs});
     }
-    if(!['test','cancel'].includes(action))return res.status(404).json({error:'action'});
+    if(!['test','cancel','plan'].includes(action))return res.status(404).json({error:'action'});
     if(!eq(auth,'Bearer '+process.env.PUSH_TEST_TOKEN))return res.status(401).json({error:'auth'});
     const allowed=(process.env.PUSH_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim());
     if(!allowed.includes(req.headers.origin))return res.status(403).json({error:'origin'});
     let b,s;try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(JSON.stringify(b).length>8192)throw Error('size');s=validSub(b.subscription);}catch{return res.status(400).json({error:'request'});}
     const id=crypto.createHash('sha256').update(s.endpoint).digest('hex');
+    if(action==='plan'){
+      const kinds=['hun','cln','eng','mood','pre_dying','dying','pre_death','death','hatch','omen','evolve','outing','event'];
+      const now=Date.now();
+      if(!Number.isSafeInteger(b.revision)||Math.abs(b.revision-now)>300000||!Array.isArray(b.jobs)||b.jobs.length>16)return res.status(400).json({error:'plan'});
+      const seen=new Set();const jobs=[];
+      for(const j of b.jobs){if(!j||typeof j.key!=='string'||! /^[A-Za-z0-9:_-]{1,100}$/.test(j.key)||seen.has(j.key)||!kinds.includes(j.kind)||!Number.isSafeInteger(j.due)||j.due<now-60000||j.due>now+49*3600000)return res.status(400).json({error:'job'});seen.add(j.key);jobs.push({key:j.key,kind:j.kind,due:j.due});}
+      const ok=await rpc('lifeis_push_replace_plan',{p_id:id,p_sub:s,p_revision:b.revision,p_jobs:jobs});
+      return ok?res.json({ok:true}):res.status(429).json({error:'plan rejected'});
+    }
     if(action==='cancel'){await rpc('lifeis_push_cancel',{p_id:id});return res.json({ok:true});}
     if(![0,60].includes(b.delay))return res.status(400).json({error:'delay'});
     const queued=await rpc('lifeis_push_enqueue',{p_id:id,p_sub:s,p_delay:b.delay});
