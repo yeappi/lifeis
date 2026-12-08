@@ -454,8 +454,8 @@ const ENDINGS=[
   {id:'stage',name:'現役のまま、ステージの上で',w:p=>['yoru','creator'].includes(shinCat(p))?25:0},
   {id:'gamen',name:'通信が切れるように、画面の前で',w:p=>kaiCat(p)==='net'?30:0},
   {id:'yoake',name:'夜明け前に',w:p=>p.par.nig*.7},
-  {id:'muichi',name:'何も持たずに、笑って',w:p=>p.coins<50?25:0},
-  {id:'isan',name:'遺産を残して',w:p=>p.coins>=600?30:0},
+  {id:'muichi',name:'何も持たずに、笑って',w:p=>evolutionCoins(p)<50?25:0},
+  {id:'isan',name:'遺産を残して',w:p=>evolutionCoins(p)>=600?30:0},
   {id:'tomo',name:'友達に見送られて',w:p=>p.par.soc*.6},
 ];
 function kaiCat(p){const k=KAI.find(x=>x.id===p.form.kai);return k&&k.cat}
@@ -526,6 +526,7 @@ const GAMES=[
   {id:'chicken',name:'チキンレース',par:'gut',min:'high',desc:'ギリギリで止める'},
   {id:'deed',name:'お手伝い・いたずら',par:'vir',min:'high',desc:'どっちをする？'},
   {id:'baito',name:'バイト',par:'mon',min:'high',desc:'荷物を仕分ける'},
+  {id:'coinCatch',name:'コインキャッチ',neutral:true,min:'baby',desc:'落ちてくるコインを集めよう'},
 ];
 const GAME_GAIN=[1,.8,.6,.45,.3];
 
@@ -538,7 +539,7 @@ const RARE={
   infant:[{id:'kin',name:'きんいろさま',cond:p=>p.warm>=WARM_MAX*.9&&p.par.vir>=12,hint:'卵をめいっぱい温めて、やさしく育てる'}],
   high:[{id:'tenkou',name:'伝説の転校生',cond:p=>{const v=['int','str','dex','sen','soc','gut'].map(k=>p.par[k]);const a=v.reduce((x,y)=>x+y)/v.length;return a>=12&&Math.max(...v)-Math.min(...v)<=6;},hint:'能力をまんべんなく伸ばす'}],
   kai:[{id:'kai:界隈ホッパー',name:'界隈ホッパー',cond:p=>p.par.cur>=60,hint:'好奇心をとことん高める'}],
-  shin:[{id:'shin:石油王',name:'石油王',cond:p=>p.coins>=2000,hint:'とにかくコインを貯める'},{id:'shin:仙人',name:'仙人',cond:p=>p.par.sol>=70&&p.par.vir>=50,hint:'孤独に強く、徳が高い'}],
+  shin:[{id:'shin:石油王',name:'石油王',cond:p=>evolutionCoins(p)>=2000,hint:'育成行動で得たコインを貯める（コインキャッチの報酬は対象外）'},{id:'shin:仙人',name:'仙人',cond:p=>p.par.sol>=70&&p.par.vir>=50,hint:'孤独に強く、徳が高い'}],
   end:[{id:'nomiss',name:'一度も倒れなかった大往生',cond:p=>!p.everDying,hint:'一生、一度も瀕死にしない'}],
 };
 INFANT.push({id:'kin',name:'きんいろさま',side:'angel',pref:[],col:['#ffd23c','#d99a10'],desc:'まばゆい金色',rare:1});
@@ -1124,7 +1125,8 @@ function stageIdx(s){return STAGES.indexOf(s)}
 function atLeast(s){return stageIdx(pet.stage)>=stageIdx(s)}
 function lines(){const l=STAGE[pet.stage].lines;if(!l)return null;let m=pet.constitution||1;if(pet.kind==='yapi')m*=.5;if(pet.t<pet.recoverUntil)m*=.7;return{dying:l[0]*HOUR*m,death:l[1]*HOUR*m};}
 function dayCheck(){const k=nightKey(pet.t);if(pet.day.key!==k){pet.day={key:k,games:{},acts:{},buys:{},outings:0};}}
-function syncMon(){pet.par.mon=clamp(pet.coins/12,0,80);for(const k in pet.par)pet.par[k]=clamp(pet.par[k],0,100);}
+function evolutionCoins(p){return Math.max(0,p.coins-Math.min(p.coins,Math.max(0,p.neutralCoins||0)));}
+function syncMon(){const p=pet;const previous=Number.isFinite(p.walletTracked)?p.walletTracked:p.coins;const spent=Math.max(0,previous-p.coins);p.neutralCoins=clamp((p.neutralCoins||0)-spent,0,Math.max(0,p.coins));p.walletTracked=p.coins;p.par.mon=clamp(evolutionCoins(p)/12,0,80);for(const k in p.par)p.par[k]=clamp(p.par[k],0,100);}
 function nameOfStage(p){if(p.kind==='yapi')return YAPI_STAGE[p.stage]||'やぴの卵';return STAGE[p.stage].name;}
 
 // ---------- simulation ----------
@@ -1200,23 +1202,35 @@ function answerEvent(i){const p=pet,pe=p.ev.pending;if(!pe)return null;const e=L
   p.ev.log.push({title:e.title,choice:label,stage:pe.stage});p.ev.pending=null;ev(`${e.title}：${label} → ${fx.r}`,'good',p.t);syncMon();save();return fx;}
 
 // ---------- branching ----------
-function prefScore(pref){let s=0;for(const k of pref){if(k.endsWith('-'))s+=Math.max(0,25-pet.par[k.slice(0,-1)]);else if(k.endsWith('+'))s+=pet.par[k.slice(0,-1)];else s+=pet.par[k];}return s;}
+function prefScore(pref){if(!pref.length)return 0;let s=0;for(const k of pref){const v=pet.par[k.replace(/[+-]$/,'')]||0;s+=k.endsWith('-')?Math.max(0,25-v):v;}return s/pref.length;}
+const EVOLUTION_MARGIN=8;
+function evolutionCandidates(list,scoreFn){
+  const scores=list.filter(x=>!x.rare).map(x=>({x,s:Math.max(0,scoreFn(x))})).sort((a,b)=>b.s-a.s);
+  const top=scores[0]?.s||0;
+  return scores.filter(o=>top-o.s<=EVOLUTION_MARGIN);
+}
 function pickFrom(list,scoreFn,useRnd=true){
-  const sc=list.filter(x=>!x.rare).map(x=>({x,s:Math.max(1,scoreFn(x)+(useRnd?rnd()*4:0))})).sort((a,b)=>b.s-a.s).slice(0,3);
-  if(!useRnd)return sc[0].x;
+  const sc=evolutionCandidates(list,scoreFn);
+  if(!sc.length)return null;
+  if(!useRnd){
+    // A single leading candidate must have a meaningful lead before predicting it.
+    return sc.length===1?sc[0].x:null;
+  }
   sc.forEach(o=>S.near[o.x.id.includes(':')?o.x.id:zkeyGuess(list,o.x)]=1);
-  const ws=sc.map(o=>o.s*o.s),tot=ws.reduce((a,b)=>a+b,0);let r=rnd()*tot,i=0;for(;i<ws.length-1;i++){r-=ws[i];if(r<=0)break;}return sc[i].x;}
+  // Candidates within the margin remain equally viable; small score changes do not reshuffle their odds.
+  return sc[Math.min(sc.length-1,Math.floor(rnd()*sc.length))].x;
+}
 function zkeyGuess(list,x){if(list===INFANT)return'infant:'+x.id;if(list===HIGH)return'high:'+x.id;if(list===BABY)return'baby:'+x.id;if(list===CHILD)return'child:'+x.id;if(list===ENDINGS)return'end:'+x.id;return x.id;}
 function branchFor(to,useRnd=true){const p=pet;
   if(to==='baby'){const bias=p.warm/WARM_MAX*12;return pickFrom(BABY,x=>x.id==='angel'?10+p.par.vir*.3+bias:10+(20-p.par.vir)*.3,useRnd);}
-  if(to==='infant'){const rr=RARE.infant.find(x=>x.cond(p));if(rr&&useRnd)return INFANT.find(x=>x.id===rr.id);return pickFrom(INFANT,x=>prefScore(x.pref)+(x.side===p.form.baby?8:0),useRnd);}
+  if(to==='infant'){const rr=RARE.infant.find(x=>x.cond(p));if(rr&&useRnd)return INFANT.find(x=>x.id===rr.id);return pickFrom(INFANT,x=>prefScore(x.pref)+(x.side===p.form.baby?4:0),useRnd);}
   if(to==='child')return useRnd?CHILD[rnd()<.5?0:1]:null;
   if(to==='high'){const rr=RARE.high.find(x=>x.cond(p));if(rr&&useRnd)return HIGH.find(x=>x.id===rr.id);return pickFrom(HIGH,x=>prefScore(x.pref),useRnd);}
-  if(to==='kai'){const rr=RARE.kai.find(x=>x.cond(p));if(rr&&useRnd)return KAI.find(x=>x.id===rr.id);return pickFrom(KAI,x=>prefScore(x.pref)+(x.aff.includes(p.form.high)?10:0),useRnd);}
-  if(to==='shin'){const rr=RARE.shin.find(x=>x.cond(p));if(rr&&useRnd)return SHIN.find(x=>x.id===rr.id);const kc=kaiCat(p);return pickFrom(SHIN,x=>prefScore(x.pref)+(x.aff.includes(kc)?10:0),useRnd);}
+  if(to==='kai'){const rr=RARE.kai.find(x=>x.cond(p));if(rr&&useRnd)return KAI.find(x=>x.id===rr.id);return pickFrom(KAI,x=>prefScore(x.pref)+(x.aff.includes(p.form.high)?4:0),useRnd);}
+  if(to==='shin'){const rr=RARE.shin.find(x=>x.cond(p));if(rr&&useRnd)return SHIN.find(x=>x.id===rr.id);const kc=kaiCat(p);return pickFrom(SHIN,x=>prefScore(x.pref)+(x.aff.includes(kc)?4:0),useRnd);}
   return null;}
 function omenText(){const p=pet;if(!p||!p.alive||p.kind==='yapi')return null;const prog=(p.t-p.stageStart)/STAGE[p.stage].dur;if(prog<.75)return null;const to=NEXT[p.stage];if(!to||to==='baby'||to==='child')return null;
-  if(to==='elder')return OMEN.elder;const x=branchFor(to,false);if(!x)return null;
+  if(to==='elder')return OMEN.elder;const x=branchFor(to,false);if(!x)return'いくつかの未来が見えている…';
   if(to==='infant')return OMEN.infant[x.side];if(to==='high')return OMEN.high[x.id];if(to==='kai')return OMEN.kai[x.cat];if(to==='shin')return OMEN.shin[x.cat];return null;}
 function evolve(){
   const p=pet,from=p.stage;if(from==='elder'){die('old');return;}
@@ -1279,7 +1293,8 @@ function aid(kind){const p=pet;if(!p.dying||p.aid.includes(kind))return null;let
   p.aid.push(kind);p.neglect=Math.max(0,p.neglect-HOUR);
   if(p.aid.length>=3){p.dying=false;p.neglect=0;for(const k in p.g)p.g[k]=Math.max(p.g[k],45);p.recoverUntil=p.t+8*HOUR;p.kyushi=true;register('special:kyushi');ev('九死に一生を得た','good',p.t);}
   save();return true;}
-function gameReward(gid,score){const g=GAMES.find(x=>x.id===gid),d=pet.day;const n=d.games[gid]||0;d.games[gid]=n+1;const gainv=n<5?GAME_GAIN[n]:0;let coins=0;
+function gameReward(gid,score){const g=GAMES.find(x=>x.id===gid),d=pet.day;
+  if(g.neutral){syncMon();const coins=clamp(Math.floor(Number(score)||0),0,30);pet.coins+=coins;pet.neutralCoins+=coins;pet.walletTracked=pet.coins;d.games[gid]=(d.games[gid]||0)+1;syncMon();save();return{gain:0,coins,neutral:true};}const n=d.games[gid]||0;d.games[gid]=n+1;const gainv=n<5?GAME_GAIN[n]:0;let coins=0;
   if(gid==='baito')coins=Math.round(score);else if(gid==='chicken')coins=n<5?Math.round(score):0;else if(n<5)coins=10+Math.min(5,Math.round(score));
   coins=Math.round(coins*roomFx('coinGame'));
   if(gid!=='deed'&&gid!=='baito')pet.par[g.par]+=gainv;else if(gid==='baito')pet.par.per+=gainv*.5;
@@ -1294,7 +1309,7 @@ function useFood(id){const f=FOODS.find(x=>x.id===id);if(!pet||!pet.alive||pet.s
 // ===================== MINI GAMES (fullscreen) =====================
 let gameStop=null,gameEl=null;
 function startGame(gid){closeGame(true);const g=GAMES.find(x=>x.id===gid);inGame=true;
-  const body=el('div',{cls:'gbody'});gameEl=el('div',{cls:'gamefs'},el('header',{},el('h2',{},g.name),el('span',{cls:'gpar'},`${PARAMS[g.par]}が上がる`),el('button',{cls:'x',on:{click:()=>closeGame()}},'×')),body);
+  const body=el('div',{cls:'gbody'});gameEl=el('div',{cls:'gamefs'},el('header',{},el('h2',{},g.name),el('span',{cls:'gpar'},g.neutral?'コインだけ':`${PARAMS[g.par]}が上がる`),el('button',{cls:'x',on:{click:()=>closeGame()}},'×')),body);
   document.body.append(gameEl);requestAnimationFrame(()=>gameEl.classList.add('show'));
   const fin=(score,note)=>{if(gameStop){gameStop();gameStop=null;}const r=gameReward(gid,score);finishGame(body,g,r,note);};
   const cd=el('div',{cls:'countdown'});body.append(el('div',{cls:'gintro'},bigCanvas(lookOf(pet),'happy',96),el('div',{cls:'gdesc'},g.desc)),cd);let n=3;cd.textContent=n;snd('tap');
@@ -1303,7 +1318,7 @@ function startGame(gid){closeGame(true);const g=GAMES.find(x=>x.id===gid);inGame
 function closeGame(silent){if(gameStop){gameStop();gameStop=null;}if(gameEl){gameEl.remove();gameEl=null;}inGame=false;if(!silent)update();}
 function finishGame(body,g,r,note){body.innerHTML='';snd(r.coins>0?'win':'tap');
   const res=el('div',{cls:'result'},bigCanvas(lookOf(pet),'happy',110),el('div',{cls:'big'},'おしまい！'),note?el('p',{},note):null,
-    el('div',{},r.gain>0&&g.id!=='deed'?el('span',{cls:'reward'},`${PARAMS[g.id==='baito'?'per':g.par]} +${r.gain.toFixed(1)}`):el('span',{cls:'reward'},g.id==='deed'?'徳が動いた':'今日はもう育たない（6回目以降）'),r.coins?el('span',{cls:'reward'},`+${r.coins} コイン`):null),
+    el('div',{},g.neutral?el('span',{cls:'reward'},'能力値・ゲージの変化なし'):r.gain>0&&g.id!=='deed'?el('span',{cls:'reward'},`${PARAMS[g.id==='baito'?'per':g.par]} +${r.gain.toFixed(1)}`):el('span',{cls:'reward'},g.id==='deed'?'徳が動いた':'今日はもう育たない（6回目以降）'),r.coins?el('span',{cls:'reward'},`+${r.coins} コイン`):null),
     el('div',{style:'height:16px'}),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:()=>{closeGame();if(r.coins)coinFly(r.coins);}}},'もどる'),el('button',{cls:'pbtn',on:{click:()=>startGame(g.id)}},'もう1回')));
   body.append(res);for(let i=0;i<12;i++){const c=el('i',{cls:'confetti'});c.style.left=Math.random()*100+'%';c.style.background=['#ff7aa8','#ffd45e','#6fe0c0','#7ab8ff'][i%4];c.style.animationDelay=Math.random()*.6+'s';body.append(c);}update();}
 function hud(l,r){const a=el('span',{},l),b=el('span',{},r);return[el('div',{cls:'ghud'},a,b),a,b];}
@@ -1311,6 +1326,26 @@ function gcanvas(w,h){const c=el('canvas',{cls:'gc'});c.width=w;c.height=h;const
 function loopFn(fn){let on=true,last=performance.now();const f=t=>{if(!on)return;const dt=Math.min(50,t-last);last=t;fn(dt,t);requestAnimationFrame(f);};requestAnimationFrame(f);gameStop=()=>{on=false};}
 
 const GAME_IMPL={
+ coinCatch(body,fin){
+  const[h,hl,hr]=hud('のこり 20','コイン 0');const[c,x]=gcanvas(88,108);
+  body.append(h,c,el('p',{cls:'muted'},'左右に指を動かしてコインをキャッチ！ 能力値は変わらないよ。'));
+  let basket=44,coins=[],score=0,elapsed=0,spawn=0,done=false;
+  const move=e=>{const r=c.getBoundingClientRect();basket=clamp((e.clientX-r.left)/r.width*88,10,78);};
+  c.addEventListener('pointerdown',e=>{e.preventDefault();c.setPointerCapture?.(e.pointerId);move(e);});
+  c.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')move(e);});
+  loopFn(dt=>{
+    if(done)return;elapsed+=dt;spawn+=dt;
+    if(spawn>=660){spawn-=660;coins.push({x:6+Math.random()*76,y:-5});}
+    for(const a of coins){a.y+=dt*.043;if(a.y>=93&&a.y<=103&&Math.abs(a.x-basket)<=12&&!a.hit){a.hit=true;score++;snd('coin');hr.textContent='コイン '+score;}}
+    coins=coins.filter(a=>!a.hit&&a.y<113);
+    x.fillStyle='#292041';x.fillRect(0,0,88,108);
+    x.fillStyle='#51446a';for(let i=0;i<12;i++)x.fillRect((i*19)%88,(i*29)%90,2,2);
+    for(const a of coins){x.fillStyle='#ffd45e';x.fillRect(Math.round(a.x)-3,Math.round(a.y)-3,7,7);x.fillStyle='#c9902b';x.fillRect(Math.round(a.x)-1,Math.round(a.y)-2,2,5);}
+    x.fillStyle='#ffb8d4';x.fillRect(Math.round(basket)-11,97,22,7);x.fillStyle='#f6ecd6';x.fillRect(Math.round(basket)-13,94,26,3);
+    const left=Math.max(0,20-Math.floor(elapsed/1000));hl.textContent='のこり '+left;
+    if(elapsed>=20000){done=true;fin(score,score+'枚キャッチ！');}
+  });
+ },
  peek(body,fin){const[h,hl,hr]=hud('ばあ！ 0','のこり 6');const[c,x]=gcanvas(80,80);body.append(h,c,el('p',{cls:'muted'},'顔が出たらすぐタップ！'));const L=lookOf(pet);
   let state='hide',until=performance.now()+1200,hits=0,left=6,done=false,flashT=0;
   c.addEventListener('pointerdown',e=>{e.preventDefault();if(done)return;if(state==='show'){hits++;hl.textContent=`ばあ！ ${hits}`;snd('happy');buzz(20);state='laugh';until=performance.now()+600;flashT=performance.now();}else if(state==='hide'){snd('fail');}});
@@ -1945,9 +1980,9 @@ function renderGacha(list){const gc=el('canvas',{cls:'gachacv'});gc.width=64;gc.
     el('div',{cls:'row2'},el('button',{cls:'pbtn',on:{click:()=>pull(1)}},'1回 100'),el('button',{cls:'pbtn',on:{click:()=>pull(10)}},'10回 1000')),res,
     el('p',{cls:'muted'},`確率：N 55%・R 30%・SR 11%・SSR 3.5%・伝説 0.5%　これまで ${S.gachaCount||0}回`)));}
 function showGames(){const p=pet;if(!p||!p.alive||p.stage==='egg'){toast('うまれてから遊べる');return;}const list=el('div',{cls:'list'});
-  GAMES.filter(g=>atLeast(g.min)&&(!g.max||stageIdx(p.stage)<=stageIdx(g.max))&&(p.stage!=='elder'||['memory','talk'].includes(g.id))).forEach(g=>{const n=p.day.games[g.id]||0;const b=el('button',{},'あそぶ');b.addEventListener('click',()=>{snd('tap');closeModal(true);startGame(g.id);});
-    list.append(el('div',{cls:'item'},el('div',{cls:'tx'},el('b',{},g.name),el('small',{},`${g.desc}・${PARAMS[g.par]}が上がる・今日 ${Math.min(n,5)}/5`)),el('div',{cls:'go'},b)));});
-  modal('あそぶ',el('div',{},el('p',{cls:'muted'},'うまさは関係なし。遊んだ回数で育つ。1日5回まで効く。'),list));}
+  GAMES.filter(g=>atLeast(g.min)&&(!g.max||stageIdx(p.stage)<=stageIdx(g.max))&&(p.stage!=='elder'||g.neutral||['memory','talk'].includes(g.id))).forEach(g=>{const n=p.day.games[g.id]||0;const b=el('button',{},'あそぶ');b.addEventListener('click',()=>{snd('tap');closeModal(true);startGame(g.id);});
+    list.append(el('div',{cls:'item'},el('div',{cls:'tx'},el('b',{},g.name),el('small',{},g.neutral?g.desc+'・コインだけ／回数制限なし':`${g.desc}・${PARAMS[g.par]}が上がる・今日 ${Math.min(n,5)}/5`)),el('div',{cls:'go'},b)));});
+  modal('あそぶ',el('div',{},el('p',{cls:'muted'},'育成ゲームは1日5回まで能力が育つ。コインキャッチは何回でも遊べて、能力や進化に直接影響しない。'),list));}
 
 
 /* Notification forecast: only a cloned game state is advanced. */
