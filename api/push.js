@@ -5,9 +5,11 @@ function validSub(s){
   const u=new URL(s.endpoint);
   const allowed=u.hostname==='web.push.apple.com'||u.hostname.endsWith('.web.push.apple.com')||u.hostname==='fcm.googleapis.com'||u.hostname==='updates.push.services.mozilla.com';
   if(!allowed||u.protocol!=='https:'||u.username||u.password||u.port||u.hash)throw Error('endpoint');
-  for(const k of ['p256dh','auth'])if(typeof s.keys[k]!=='string'||! /^[A-Za-z0-9_-]{16,128}$/.test(s.keys[k]))throw Error('keys');
+  for(const [k,len] of [['p256dh',65],['auth',16]]){const v=s.keys[k];if(typeof v!=='string'||! /^[A-Za-z0-9_-]+$/.test(v))throw Error('keys');const raw=Buffer.from(v,'base64url');if(raw.length!==len||raw.toString('base64url')!==v)throw Error('keys');}
+  crypto.ECDH.convertKey(Buffer.from(s.keys.p256dh,'base64url'),'prime256v1',undefined,undefined,'uncompressed');
   return {endpoint:u.href,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
 }
+function deviceToken(s){return 'dev1.'+crypto.createHmac('sha256',process.env.PUSH_WORKER_TOKEN).update('lifeis-device-v1\0').update(JSON.stringify(s)).digest('base64url');}
 async function rpc(name,args){
   const r=await fetch(process.env.PUSH_DB_URL.replace(/\/$/,'')+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:process.env.PUSH_DB_SERVICE_KEY,Authorization:'Bearer '+process.env.PUSH_DB_SERVICE_KEY,'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});
   if(!r.ok)throw Error('database '+r.status);
@@ -17,7 +19,7 @@ module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   const action=req.query.action;
-  if(!process.env.PUSH_PUBLIC_KEY||!process.env.PUSH_DB_URL||!process.env.PUSH_DB_SERVICE_KEY||!process.env.PUSH_TEST_TOKEN||!process.env.PUSH_WORKER_TOKEN)return res.status(503).json({error:'not configured'});
+  if(!process.env.PUSH_PUBLIC_KEY||!process.env.PUSH_DB_URL||!process.env.PUSH_DB_SERVICE_KEY||!process.env.PUSH_WORKER_TOKEN)return res.status(503).json({error:'not configured'});
   if(req.method==='GET'&&action==='key')return res.json({publicKey:process.env.PUSH_PUBLIC_KEY});
   if(req.method!=='POST')return res.status(405).json({error:'method'});
   const auth=req.headers.authorization||'';
@@ -28,11 +30,13 @@ module.exports=async(req,res)=>{
       if(action==='claim-v2')jobs.push(...await rpc('lifeis_push_claim_plans',{}));
       return res.json({jobs});
     }
-    if(!['test','cancel','plan'].includes(action))return res.status(404).json({error:'action'});
-    if(!eq(auth,'Bearer '+process.env.PUSH_TEST_TOKEN))return res.status(401).json({error:'auth'});
+    if(!['register','plan'].includes(action))return res.status(404).json({error:'action'});
     const allowed=(process.env.PUSH_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim());
     if(!allowed.includes(req.headers.origin))return res.status(403).json({error:'origin'});
     let b,s;try{b=typeof req.body==='string'?JSON.parse(req.body):req.body;if(JSON.stringify(b).length>8192)throw Error('size');s=validSub(b.subscription);}catch{return res.status(400).json({error:'request'});}
+    const token=deviceToken(s);
+    if(action==='register')return res.json({token});
+    if(!eq(auth,'Bearer '+token))return res.status(401).json({error:'auth'});
     const id=crypto.createHash('sha256').update(s.endpoint).digest('hex');
     if(action==='plan'){
       const kinds=['hun','cln','eng','mood','pre_dying','dying','pre_death','death','hatch','omen','evolve','outing','event'];
@@ -43,9 +47,6 @@ module.exports=async(req,res)=>{
       const ok=await rpc('lifeis_push_replace_plan',{p_id:id,p_sub:s,p_revision:b.revision,p_jobs:jobs});
       return ok?res.json({ok:true}):res.status(429).json({error:'plan rejected'});
     }
-    if(action==='cancel'){await rpc('lifeis_push_cancel',{p_id:id});return res.json({ok:true});}
-    if(![0,60].includes(b.delay))return res.status(400).json({error:'delay'});
-    const queued=await rpc('lifeis_push_enqueue',{p_id:id,p_sub:s,p_delay:b.delay});
-    return queued?res.json({ok:true,scheduled:true}):res.status(429).json({error:'rate'});
+    return res.status(404).json({error:'action'});
   }catch(e){console.error('push api:',e.message);return res.status(502).json({error:'backend'});}
 };
