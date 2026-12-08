@@ -1005,7 +1005,7 @@ function furnCanvas(f,size=24){const c=document.createElement('canvas');c.width=
 function swatchCanvas(w){const c=document.createElement('canvas');c.width=12;c.height=12;const x=c.getContext('2d');x.fillStyle=w.wall||w.floor||'#ddd';x.fillRect(0,0,12,12);x.fillStyle=w.dot||w.line||'#bbb';for(let i=0;i<12;i+=4)for(let j=0;j<12;j+=4)x.fillRect(i+((j/4)%2)*2,j,1,1);return c;}
 
 // ===================== CORE =====================
-const SAVE_KEY='omaecchi.save.v1';
+const SAVE_KEY='omaecchi.save.v1',SLEEP_PREF_KEY='omaecchi.sleep.preference.v1';
 let S=null,pet=null,noSave=false;
 
 function defaultSave(){return{v:2,settings:{bed:0,wake:10*60,sleepConfigured:false,sound:true,dev:false},
@@ -1043,12 +1043,32 @@ function rebaseClock(s,now=Date.now()){
   s.settings.dev=false;
   return s;
 }
-function load(){try{const r=localStorage.getItem(SAVE_KEY);if(r)S=migrate(JSON.parse(r));}catch(e){S=null}
-  if(!S)S=defaultSave();rebaseClock(S);pet=S.pet;}
-function save(){if(noSave||!S)return;S.pet=pet;S.clock.real=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S))}catch(e){}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}}
+function validBed(b){return Number.isInteger(b)&&b>=0&&b<1440;}
+function storedBed(){
+  try{const raw=localStorage.getItem(SLEEP_PREF_KEY);if(raw===null)return null;const v=JSON.parse(raw);return v?.confirmed===true&&validBed(v.bed)?v.bed:null;}catch{return null;}
+}
+function persistBed(b){
+  try{localStorage.setItem(SLEEP_PREF_KEY,JSON.stringify({confirmed:true,bed:b}));return storedBed()===b;}catch{return false;}
+}
+function confirmedSaveBed(s){
+  const b=s?.settings?.bed;
+  return validBed(b)&&(s.settings.sleepConfigured===true||!!s.pet||!!s.graves?.length)?b:null;
+}
+function restoreSleepPreference(s,rawSave){
+  const b=storedBed()??confirmedSaveBed(rawSave);
+  if(b===null)return;
+  s.settings.bed=b;s.settings.wake=wakeMinute(b);s.settings.sleepConfigured=true;
+  if(storedBed()!==b)persistBed(b);
+}
+function load(){
+  let raw=null;
+  try{const r=localStorage.getItem(SAVE_KEY);if(r){raw=JSON.parse(r);S=migrate(deep(raw));}}catch(e){S=null;raw=null;}
+  if(!S)S=defaultSave();restoreSleepPreference(S,raw);rebaseClock(S);pet=S.pet;
+}
+function save(){if(noSave||!S)return false;S.pet=pet;S.clock.real=Date.now();let saved=false;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));saved=true;}catch(e){console.warn('save failed',e.name);}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}return saved;}
 function vnow(){return Date.now();}
-function wipeAll(){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.removeItem(SAVE_KEY);location.reload();}
-function importSave(obj){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.setItem(SAVE_KEY,JSON.stringify(obj));location.reload();}
+function wipeAll(){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.removeItem(SAVE_KEY);localStorage.removeItem(SLEEP_PREF_KEY);location.reload();}
+function importSave(obj){const b=confirmedSaveBed(obj);localStorage.setItem(SAVE_KEY,JSON.stringify(obj));if(b===null)localStorage.removeItem(SLEEP_PREF_KEY);else persistBed(b);try{queuePetPush(true,true);}catch{}noSave=true;location.reload();}
 
 function rnd(){let a=pet.rng=(pet.rng+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -1757,10 +1777,14 @@ function showGraves(){const body=el('div',{});if(!S.graves.length)body.append(el
     body.append(row);});
   if(canHeir&&S.graves.length)body.prepend(el('p',{cls:'muted'},'1つだけ「家宝」に選ぶと、次の子に受け継がれる。'));modal('おはか',body);}
 function applyBedtime(b){
-  if(noSave)return;
-  S.settings.bed=normalizeBed(b);S.settings.wake=wakeMinute(b);S.settings.sleepConfigured=true;
+  if(noSave){toast('この画面では保存できません。使用中の画面を開いてね。');return false;}
+  const bed=normalizeBed(b);
+  if(!persistBed(bed)){toast('就寝時刻を保存できませんでした。もう一度試してね。');return false;}
+  S.settings.bed=bed;S.settings.wake=wakeMinute(bed);S.settings.sleepConfigured=true;
   if(pet?.alive&&pet.stage!=='egg'&&!pet.outing)sleepLogic(0);
-  lastDockSig='';save();update();try{queuePetPush(true);}catch{}
+  lastDockSig='';const saved=save();update();try{queuePetPush(true);}catch{}
+  if(!saved){toast('セーブできませんでした。端末の空き容量などを確認してね。');return false;}
+  return true;
 }
 function sleepSchedulePicker(onConfirm){
   let chosen=normalizeBed(S.settings.bed);
@@ -1772,7 +1796,7 @@ function sleepSchedulePicker(onConfirm){
   select.addEventListener('change',()=>{chosen=normalizeBed(+select.value);wakeDisplay.textContent=sleepTimeLabel(wakeMinute(chosen));range.textContent='毎日 '+sleepTimeLabel(chosen)+' 〜 '+sleepTimeLabel(wakeMinute(chosen))+'（10時間）';});
   return el('div',{},el('div',{cls:'sleep-schedule'},el('div',{},el('small',{},'ねる時間'),select),el('span',{'aria-hidden':'true'},'→'),el('div',{},el('small',{},'おきる時間'),wakeDisplay)),range,
     el('p',{cls:'muted'},'この時間は自動で眠り、放置の時計と通知が止まるよ。起床は10時間後に自動設定。'),
-    el('button',{cls:'pbtn',on:{click:()=>{applyBedtime(chosen);onConfirm&&onConfirm();}}},'この時間にする'));
+    el('button',{cls:'pbtn',on:{click:()=>{if(applyBedtime(chosen))onConfirm&&onConfirm();}}},'この時間にする'));
 }
 function setupSleepFirst(next){
   if(S.settings.sleepConfigured){next&&next();return;}
@@ -2107,7 +2131,8 @@ async function updatePwa(button){
     const url=new URL('./index.html',location.href);url.searchParams.set('__update_probe',String(Date.now()));
     const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('最新版を取得できませんでした。');
     const html=await r.text();if(!html.includes('おまえっち'))throw Error('最新版を確認できませんでした。');
-    save();try{queuePetPush(true);}catch{}
+    if(S.settings.sleepConfigured&&!persistBed(S.settings.bed))throw Error('就寝時刻を保存できないため更新を中止しました。');
+    if(!save())throw Error('セーブできないため更新を中止しました。');try{queuePetPush(true);}catch{}
     const target=new URL('./',location.href);target.searchParams.set('updated',String(Date.now()));
     location.replace(target.href);
   }catch(e){toast(e.message||'更新できませんでした');button.disabled=false;button.textContent='アプリを更新';pwaUpdating=false;}
