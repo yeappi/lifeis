@@ -1,4 +1,4 @@
-const C='omaecchi-v12-evolution';
+const C='omaecchi-v13-no-energy';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','manifest.json','icon-192.png'])).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('omaecchi-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')e.waitUntil(self.skipWaiting());});
@@ -14,6 +14,7 @@ self.addEventListener('fetch',e=>{
 });
 self.addEventListener('push',e=>{
   let message={};try{message=e.data?e.data.json():{};}catch{}
+  if(message.tag?.startsWith('pet-')&&message.title==='眠くなってきたかも')return;
   e.waitUntil(self.registration.showNotification(message.title||'おまえっち',{
     body:message.body||'おまえっちからお知らせ！',icon:'./icon-192.png',badge:'./icon-192.png',
     tag:message.tag||'omaecchi-test',data:{url:self.registration.scope}
