@@ -2224,7 +2224,7 @@ function iosHint(next){
 }
 // Compare the actual served HTML, not a manually maintained version number.
 const PWA_VERSION_KEY='omaecchi.app.version.v1';
-let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaChecking=false,pwaCurrentVersion='',pwaPendingVersion='',pwaLastCheck=0,pwaRetryAt=0;
+let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaChecking=false,pwaCurrentVersion='',pwaHadSave=false,pwaPendingVersion='',pwaLastCheck=0,pwaRetryAt=0;
 function pwaFingerprint(doc){
   // Snapshot before the game modifies the DOM. DOMParser normalizes the remote HTML the same way.
   const source=doc.documentElement.outerHTML;
@@ -2241,12 +2241,14 @@ function pwaNotice(message,closable=true){
   if(closable){const b=document.createElement('button');b.type='button';b.textContent='OK';b.style.cssText='flex-shrink:0;padding:6px 10px';b.onclick=()=>box.remove();box.append(b);}
 }
 function rememberPwaVersion(){
-  let previous=null,existing=false;const u=new URL(location.href),attempt=u.searchParams.get('updated');
-  try{previous=localStorage.getItem(PWA_VERSION_KEY);existing=!!localStorage.getItem(SAVE_KEY);localStorage.setItem(PWA_VERSION_KEY,pwaCurrentVersion);}catch{}
-  if((previous&&previous!==pwaCurrentVersion)||attempt===pwaCurrentVersion||(!previous&&existing)){
-    pwaNotice('アップデート完了！ 最新版のおまえっちだよ。');
-    if(attempt){u.searchParams.delete('updated');history.replaceState(null,'',u.href);}
-  }else if(attempt&&attempt!==pwaCurrentVersion){pwaNotice('更新を再確認するよ。');pwaRetryAt=Date.now()+15000;}
+  let previous=null;const u=new URL(location.href),attempt=u.searchParams.get('updated');
+  const expected=attempt&&/^[a-z0-9]+-[a-z0-9]+-[a-z0-9]+$/.test(attempt);
+  if(expected&&attempt!==pwaCurrentVersion){pwaNotice('更新を再確認するよ。');pwaRetryAt=Date.now()+15000;return;}
+  try{previous=localStorage.getItem(PWA_VERSION_KEY);localStorage.setItem(PWA_VERSION_KEY,pwaCurrentVersion);}catch{}
+  if((previous&&previous!==pwaCurrentVersion)||attempt===pwaCurrentVersion||(!previous&&pwaHadSave)){
+    pwaNotice('アップデート完了！ おまえっちが新しくなったよ。');
+  }
+  if(attempt){u.searchParams.delete('updated');history.replaceState(null,'',u.href);}
 }
 function announcePwaUpdate(version){
   if(pwaPendingVersion===version&&pwaUpdateReady)return;
@@ -2340,7 +2342,7 @@ function start(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshPushLabel();migratePetNotifications();}});
   try{queuePetPush(true);}catch{}
 }
-window.addEventListener('DOMContentLoaded',()=>{pwaCurrentVersion=pwaFingerprint(document);start();});
+window.addEventListener('DOMContentLoaded',()=>{pwaCurrentVersion=pwaFingerprint(document);try{pwaHadSave=!!localStorage.getItem(SAVE_KEY);}catch{}start();});
 
 </script>
 </body>
