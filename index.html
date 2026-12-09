@@ -1930,7 +1930,7 @@ function showSettings(){
   modal('せってい',el('div',{},el('p',{},'毎日のおやすみ時間'),sleepSchedulePicker(()=>toast('おやすみ時間を保存したよ')),el('div',{style:'height:8px'}),
     el('button',{cls:'pbtn sub',on:{click:e=>{S.settings.sound=!S.settings.sound;save();e.target.textContent='効果音：'+(S.settings.sound?'オン':'オフ');}}},'効果音：'+(S.settings.sound?'オン':'オフ')),el('div',{style:'height:8px'}),
     el('button',{id:'push-toggle',cls:'pbtn sub',on:{click:e=>togglePetNotifications(e.currentTarget)}},pushLabel()),el('div',{style:'height:14px'}),
-    el('button',{id:'pwa-update-button',cls:'pbtn sub',on:{click:e=>updatePwa(e.currentTarget)}},pwaUpdateReady?'最新版に更新する':'アプリを更新'),el('p',{cls:'muted'},'ホーム画面から削除せず、セーブデータを残したまま更新できます。'),el('div',{style:'height:8px'}),
+    el('button',{id:'pwa-update-button',cls:'pbtn sub',on:{click:e=>updatePwa(e.currentTarget)}},pwaUpdateReady?'最新版に更新する':'アプリを更新'),el('p',{cls:'muted'},'起動時に自動で最新版を確認・更新します。セーブデータはそのままです。'),el('div',{style:'height:8px'}),
     pwaIOS()&&!pwaStandalone()?el('button',{cls:'pbtn sub',on:{click:()=>modal('ホーム画面に追加',installGuide(()=>closeModal()),{center:true})}},'ホーム画面への追加方法'):null,
     el('p',{},'セーブデータ'),el('div',{cls:'row2'},el('button',{cls:'pbtn sub',on:{click:exportSave}},'書き出す'),el('button',{cls:'pbtn sub',on:{click:()=>file.click()}},'読み込む')),file,
     el('p',{cls:'muted'},'ブラウザの都合で消えることがあるので、ときどき書き出しておくと安心。'),
@@ -2222,51 +2222,94 @@ function iosHint(next){
     el('p',{cls:'muted'},'おやすみ時間中は通知を控えるよ。あとから設定でオフにできます。'),
     allow,later,error),{center:true,closable:false,onClose:()=>{try{localStorage.setItem(PUSH_PROMPT,'1');}catch{}next&&next();}});
 }
-let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaLastCheck=0;
-function announcePwaUpdate(){
-  if(pwaUpdateReady)return;pwaUpdateReady=true;
-  toast('新しいバージョンがあります。せってい → アプリを更新');
+// Compare the actual served HTML, not a manually maintained version number.
+const PWA_VERSION_KEY='omaecchi.app.version.v1';
+let pwaRegistration=null,pwaUpdating=false,pwaUpdateReady=false,pwaChecking=false,pwaCurrentVersion='',pwaPendingVersion='',pwaLastCheck=0,pwaRetryAt=0;
+function pwaFingerprint(doc){
+  // Snapshot before the game modifies the DOM. DOMParser normalizes the remote HTML the same way.
+  const source=doc.documentElement.outerHTML;
+  let a=2166136261,b=5381;
+  for(let i=0;i<source.length;i++){const c=source.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b,33)^c;}
+  return (a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+source.length.toString(36);
+}
+function pwaNotice(message,closable=true){
+  let box=document.getElementById('pwa-release-notice');
+  if(!box){box=document.createElement('div');box.id='pwa-release-notice';box.setAttribute('role','status');
+    box.style.cssText='position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(92vw,420px);z-index:2147483647;background:#fff;border:2px solid #292038;color:#292038;box-shadow:0 4px 0 #292038;border-radius:10px;padding:12px;font-size:13px;display:flex;gap:12px;align-items:center;justify-content:space-between;box-sizing:border-box';
+    document.body.append(box);}
+  box.replaceChildren(document.createTextNode(message));
+  if(closable){const b=document.createElement('button');b.type='button';b.textContent='OK';b.style.cssText='flex-shrink:0;padding:6px 10px';b.onclick=()=>box.remove();box.append(b);}
+}
+function rememberPwaVersion(){
+  let previous=null,existing=false;const u=new URL(location.href),attempt=u.searchParams.get('updated');
+  try{previous=localStorage.getItem(PWA_VERSION_KEY);existing=!!localStorage.getItem(SAVE_KEY);localStorage.setItem(PWA_VERSION_KEY,pwaCurrentVersion);}catch{}
+  if((previous&&previous!==pwaCurrentVersion)||attempt===pwaCurrentVersion||(!previous&&existing)){
+    pwaNotice('アップデート完了！ 最新版のおまえっちだよ。');
+    if(attempt){u.searchParams.delete('updated');history.replaceState(null,'',u.href);}
+  }else if(attempt&&attempt!==pwaCurrentVersion){pwaNotice('更新を再確認するよ。');pwaRetryAt=Date.now()+15000;}
+}
+function announcePwaUpdate(version){
+  if(pwaPendingVersion===version&&pwaUpdateReady)return;
+  pwaPendingVersion=version;pwaUpdateReady=true;
+  pwaNotice('新しいアップデートがあります。セーブして自動更新するよ。');
   const b=document.getElementById('pwa-update-button');if(b)b.textContent='最新版に更新する';
 }
 function watchPwaRegistration(reg){
   pwaRegistration=reg;
-  const watch=w=>{if(!w)return;const change=()=>{if((w.state==='installed'||w.state==='activated')&&navigator.serviceWorker.controller)announcePwaUpdate();};w.addEventListener('statechange',change);change();};
-  if(reg.waiting)watch(reg.waiting);
-  reg.addEventListener('updatefound',()=>watch(reg.installing));
-  let old=navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{const current=navigator.serviceWorker.controller;if(old&&current!==old)announcePwaUpdate();old=current;});
+  // The worker may change without any game HTML change. Only the HTML check requests a reload.
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{checkPwaUpdate(true);});
 }
-async function checkPwaUpdate(){
-  if(!pwaRegistration||document.hidden||Date.now()-pwaLastCheck<60000)return;
-  pwaLastCheck=Date.now();try{await pwaRegistration.update();}catch{}
+async function fetchPwaVersion(){
+  const url=new URL('./index.html',location.href);url.searchParams.set('__update_probe',String(Date.now()));
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  try{
+    const r=await fetch(url,{cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('最新版を取得できませんでした。');
+    const html=await r.text(),doc=new DOMParser().parseFromString(html,'text/html');
+    if(!doc.querySelector('#scene')||!doc.querySelector('script')||!html.includes('おまえっち'))throw Error('最新版を確認できませんでした。');
+    return pwaFingerprint(doc);
+  }finally{clearTimeout(timer);}
 }
-function waitForPwaActivation(w){
-  if(!w||w.state==='activated'||w.state==='redundant')return Promise.resolve();
-  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{w.removeEventListener('statechange',onState);reject(Error('更新に時間がかかっています'));},15000);function onState(){if(w.state==='activated'||w.state==='redundant'){clearTimeout(timer);w.removeEventListener('statechange',onState);resolve();}}w.addEventListener('statechange',onState);onState();});
+async function checkPwaUpdate(force=false){
+  if(pwaChecking||pwaUpdating||noSave||document.hidden||!navigator.onLine||(!force&&Date.now()-pwaLastCheck<60000))return;
+  pwaChecking=true;pwaLastCheck=Date.now();
+  try{
+    const version=await fetchPwaVersion();
+    if(version!==pwaCurrentVersion){announcePwaUpdate(version);tryAutomaticPwaUpdate();}
+    else if(pwaPendingVersion){pwaPendingVersion='';pwaUpdateReady=false;document.getElementById('pwa-release-notice')?.remove();}
+  }catch{}finally{pwaChecking=false;}
+  try{await pwaRegistration?.update();}catch{}
 }
-async function updatePwa(button){
-  if(pwaUpdating)return;pwaUpdating=true;button.disabled=true;button.textContent='更新を確認中…';
+function tryAutomaticPwaUpdate(){
+  if(!pwaPendingVersion||pwaUpdating||noSave||document.hidden||!navigator.onLine||Date.now()<pwaRetryAt||inGame||evo||deathA||inDigest||warming)return;
+  updatePwa(null,pwaPendingVersion);
+}
+async function updatePwa(button,knownVersion=null){
+  if(pwaUpdating)return;pwaUpdating=true;
+  if(button){button.disabled=true;button.textContent='更新を確認中…';}
   try{
     if(!navigator.onLine)throw Error('ネットに接続してから更新してね。');
-    if('serviceWorker'in navigator){
-      const reg=pwaRegistration||await navigator.serviceWorker.getRegistration();
-      if(reg){await reg.update();const w=reg.installing||reg.waiting;if(w){w.postMessage({type:'SKIP_WAITING'});await waitForPwaActivation(w);}}
-    }
-    const url=new URL('./index.html',location.href);url.searchParams.set('__update_probe',String(Date.now()));
-    const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('最新版を取得できませんでした。');
-    const html=await r.text();if(!html.includes('おまえっち'))throw Error('最新版を確認できませんでした。');
+    const version=knownVersion||await fetchPwaVersion();
+    if(version===pwaCurrentVersion){if(button)toast('すでに最新版だよ。');return;}
     if(noSave)throw Error('使用中の画面から更新してね。');
     if(S.settings.sleepConfigured&&!persistBed(S.settings.bed))throw Error('就寝時刻を保存できないため更新を中止しました。');
-    if(!save())throw Error('セーブできないため更新を中止しました。');try{queuePetPush(true);}catch{}
-    const target=new URL('./',location.href);target.searchParams.set('updated',String(Date.now()));
+    if(!save())throw Error('セーブできないため更新を中止しました。');
+    try{queuePetPush(true);}catch{}
+    pwaNotice('アップデート中… セーブデータはそのままだよ。',false);
+    const target=new URL('./',location.href);target.searchParams.set('updated',version);
     location.replace(target.href);
-  }catch(e){toast(e.message||'更新できませんでした');button.disabled=false;button.textContent='アプリを更新';pwaUpdating=false;}
+  }catch(e){pwaRetryAt=Date.now()+30000;pwaNotice(e.message||'更新できませんでした。');}
+  finally{pwaUpdating=false;if(button){button.disabled=false;button.textContent='アプリを更新';}}
 }
 function initPwaUpdates(){
-  if(!('serviceWorker'in navigator)||location.protocol!=='https:')return;
-  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{watchPwaRegistration(reg);checkPwaUpdate();}).catch(()=>{});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkPwaUpdate();});
-  setInterval(checkPwaUpdate,600000);
+  if(location.protocol!=='https:')return;
+  rememberPwaVersion();
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{watchPwaRegistration(reg);try{reg.update().catch(()=>{});}catch{}}).catch(()=>{});
+  checkPwaUpdate(true);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkPwaUpdate(true);});
+  window.addEventListener('pageshow',e=>{if(e.persisted)checkPwaUpdate(true);});
+  window.addEventListener('online',()=>checkPwaUpdate(true));
+  setInterval(()=>checkPwaUpdate(),60000);
+  setInterval(tryAutomaticPwaUpdate,2000);
 }
 
 // ---------- loop ----------
@@ -2297,7 +2340,7 @@ function start(){
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshPushLabel();migratePetNotifications();}});
   try{queuePetPush(true);}catch{}
 }
-window.addEventListener('DOMContentLoaded',start);
+window.addEventListener('DOMContentLoaded',()=>{pwaCurrentVersion=pwaFingerprint(document);start();});
 
 </script>
 </body>
