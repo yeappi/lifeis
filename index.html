@@ -496,6 +496,7 @@ const MORNING=[
 const NAMES=['もち','ぽち','たまお','ぴよ','ぬー','こめ','まる','ちゃび','ぽんず','すあま','ごま','ぷりん','おもち','ちくわ','なっつ','みたらし','ぽこ','ころ'];
 
 const SHOP=[
+  {id:'rename',name:'名前変更券',price:1000,min:'baby',desc:'今のおまえっちの名前を変更できる',rename:true},
   {id:'onigiri',name:'おにぎり',price:10,min:'baby',desc:'満腹 +30',f:p=>{p.g.hun+=30}},
   {id:'gochi',name:'ごちそう',price:40,min:'infant',desc:'満腹 +70 機嫌 +15',f:p=>{p.g.hun+=70;p.g.mood+=15}},
   {id:'soap',name:'いい石けん',price:15,min:'baby',desc:'清潔 +60',f:p=>{p.g.cln+=60}},
@@ -1307,9 +1308,19 @@ function gameReward(gid,score){const g=GAMES.find(x=>x.id===gid),d=pet.day;
   if(gid!=='deed'&&gid!=='baito')pet.par[g.par]+=gainv;else if(gid==='baito')pet.par.per+=gainv*.5;
   pet.coins+=coins;pet.g.mood=clamp(pet.g.mood+6,0,100);
   const d2=pet.day;d2.kinds=d2.kinds||{};if(!d2.kinds['g_'+gid]){d2.kinds['g_'+gid]=1;pet.par.cur+=.4;}syncMon();save();return{gain:gainv,coins,par:g.par};}
-function buy(id){const it=SHOP.find(x=>x.id===id),p=pet;if(p.coins<it.price)return'コインが足りない';const n=p.day.buys[id]||0;if(n>=3)return'今日はもう買えない';
+function buy(id){const it=SHOP.find(x=>x.id===id),p=pet;if(!it||it.rename||!p?.alive||p.stage==='egg'||noSave)return'今は買えない';if(p.coins<it.price)return'コインが足りない';const n=p.day.buys[id]||0;if(n>=3)return'今日はもう買えない';
   p.coins-=it.price;syncMon();p.day.buys[id]=n+1;if(it.drip){p.drips.push({par:it.drip,rate:5/24,until:p.t+DAY});ev(`${it.name}を始めた`,'good',p.t);}else it.f(p);
   for(const k in p.g)p.g[k]=clamp(p.g[k],0,100);syncMon();save();return null;}
+function renamePet(name,expected){
+  const p=pet,it=SHOP.find(x=>x.id==='rename');
+  if(noSave||!p?.alive||p.stage==='egg'||p!==expected)return'今は名前を変更できない';
+  const n=String(name).trim();if(!n||n.length>10)return'名前は1〜10文字で入力してね';
+  if(n===p.name)return'今とは違う名前を入力してね';
+  if(p.coins<it.price)return'コインが足りない';
+  const before=deep(p),old=p.name;p.coins-=it.price;p.name=n;syncMon();ev(`名前を「${old}」から「${n}」に変更した`,'good',p.t);
+  if(!save()){Object.assign(p,before);S.pet=p;return'セーブできなかったため購入を中止したよ';}
+  return null;
+}
 function buyInterior(it){if(S.room.owned[it.id])return'もう持っている';if(!spend(it.price))return'コインが足りない';S.room.owned[it.id]=1;save();return null;}
 function useFood(id){const f=FOODS.find(x=>x.id===id);if(!pet||!pet.alive||pet.stage==='egg'||!S.inv[id])return'今は使えない';S.inv[id]--;if(!S.inv[id])delete S.inv[id];f.f(pet);for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);syncMon();save();return null;}
 
@@ -1809,7 +1820,7 @@ function update(){
     else if(p.stage==='baby'){warn.className='warn show calm';warn.innerHTML='赤ちゃんは<br>死なない';}
     if(p.poop>prevPoop&&p.stage!=='egg'&&!p.outing){burst('puff',[8,74,18,62][p.poop-1]+2,FLOOR+14,4);snd('puri');if(!busy())say('ぷりっ');}prevPoop=p.poop;
     if(p.log.length!==prevLogLen){const nw=p.log.slice(Math.max(0,prevLogLen>p.log.length?p.log.length-1:prevLogLen));nw.forEach(e=>{if(e.kind==='hap'&&!busy()){bangUntil=performance.now()+1400;say(e.text,2600);snd('bang');}});prevLogLen=p.log.length;}
-  }else if(p&&!p.alive)life.innerHTML=`<div class="row"><span>${p.name}（${p.kind==='yapi'?'やぴ':p.gen+'代目'}）</span><span>享年 ${fmtDur(p.deathAt-p.born)}</span></div><div class="row muted"><span>${p.cause||''}</span></div>`;
+  }else if(p&&!p.alive)life.replaceChildren(el('div',{cls:'row'},el('span',{},`${p.name}（${p.kind==='yapi'?'やぴ':p.gen+'代目'}）`),el('span',{},`享年 ${fmtDur(p.deathAt-p.born)}`)),el('div',{cls:'row muted'},el('span',{},p.cause||'')));
   else life.innerHTML='<div class="row"><span>たまごを迎えて、育ててみよう</span></div><div class="row muted"><span>放置すると死ぬ。生き様は図鑑に残る。</span></div>';
   const sig=dockSig();if(sig!==lastDockSig){lastDockSig=sig;buildDock();}
   const now=performance.now();if(p&&p.alive&&p.stage!=='egg'&&!p.sleeping&&!p.outing&&now-lastIdle>9000&&!busy()){lastIdle=now;if(Math.random()<.55)say(idleLine());}
@@ -1941,12 +1952,23 @@ function exportSave(){save();const blob=new Blob([JSON.stringify(S)],{type:'appl
 // ---------- shop ----------
 let shopTab='care',intTab='furn';
 function showShop(){const body=el('div',{});modal('かいもの',body);renderShop(body);}
+function showRenameTicket(it){
+  const p=pet;if(!p?.alive||p.stage==='egg'||noSave){toast('今は買えない');return;}
+  if(p.coins<it.price){toast('コインが足りない');return;}
+  const inp=el('input',{type:'text',maxlength:'10',value:p.name,autocomplete:'off','aria-label':'新しい名前'});
+  const confirm=el('button',{cls:'pbtn'},`${it.price.toLocaleString('ja-JP')}コインで名前を変更`);
+  const cancel=el('button',{cls:'pbtn sub',on:{click:()=>showShop()}},'キャンセル');
+  const validate=()=>{const n=inp.value.trim();confirm.disabled=!n||n===p.name||n.length>10;};
+  inp.addEventListener('input',validate);validate();
+  confirm.addEventListener('click',()=>{confirm.disabled=true;const error=renamePet(inp.value,p);if(error){toast(error);validate();return;}snd('coin');update();showShop();toast('名前を変更したよ！');});
+  modal('名前変更券',el('div',{},el('p',{},`今の名前：${p.name}`),el('p',{cls:'muted'},'新しい名前を入力してね。確定するまでコインは消費されないよ。'),inp,el('div',{style:'height:10px'}),confirm,cancel),{center:true});
+}
 function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stage!=='egg';
   body.append(el('div',{cls:'progress'},el('span',{},'もちコイン'),el('span',{cls:'reward'},`${Math.floor(coinsNow())} コイン`)));
   const tabs=el('div',{cls:'tabs'});[['care','育成'],['int','インテリア'],['gacha','ガチャ'],['inv','もちもの']].forEach(([k,l])=>tabs.append(el('button',{cls:shopTab===k?'on':'',on:{click:()=>{shopTab=k;renderShop(body);}}},l)));body.append(tabs);
   const list=el('div',{cls:'list'});body.append(list);
   if(shopTab==='care'){if(!alive){list.append(el('p',{cls:'muted'},'育成アイテムは、育てている子がいるときに買える。'));return;}
-    SHOP.filter(it=>it.only?pet.stage===it.only:atLeast(it.min)).forEach(it=>{const n=pet.day.buys[it.id]||0;const b=el('button',{},`${it.price}`);if(pet.coins<it.price||n>=3)b.disabled=true;
+    SHOP.filter(it=>it.only?pet.stage===it.only:atLeast(it.min)).forEach(it=>{if(it.rename){const b=el('button',{},'1,000');b.disabled=pet.coins<it.price;b.addEventListener('click',()=>showRenameTicket(it));list.append(el('div',{cls:'item'},el('div',{cls:'tx'},el('b',{},it.name),el('small',{},it.desc)),el('div',{cls:'go'},b)));return;}const n=pet.day.buys[it.id]||0;const b=el('button',{},`${it.price}`);if(pet.coins<it.price||n>=3)b.disabled=true;
       b.addEventListener('click',()=>{const e=buy(it.id);if(e){toast(e);return;}snd('coin');burst('spark',petX,FEET-16,6);happyUntil=performance.now()+1000;toast(`${it.name}を買った`);renderShop(body);update();});
       list.append(el('div',{cls:'item'+(n>=3?' off':'')},el('div',{cls:'tx'},el('b',{},it.name),el('small',{},`${it.desc}・今日 ${n}/3`)),el('div',{cls:'go'},b)));});}
   if(shopTab==='int'){const sub=el('div',{cls:'tabs small'});[['furn','家具'],['wallitem','かべかざり'],['wall','壁紙'],['floor','床']].forEach(([k,l])=>sub.append(el('button',{cls:intTab===k?'on':'',on:{click:()=>{intTab=k;renderShop(body);}}},l)));list.before(sub);
