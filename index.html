@@ -72,6 +72,7 @@ button{font-family:inherit;font-size:inherit;color:inherit}
 .meter{background:var(--paper);border:2px solid var(--ink);padding:4px 5px 5px;box-shadow:0 3px 0 #120e20;position:relative}
 .meter .lab{display:flex;align-items:center;gap:3px;font-size:11px;margin-bottom:3px}
 .meter canvas{width:14px;height:14px;image-rendering:pixelated}
+.carepips{display:flex;justify-content:space-around;gap:2px;font-size:clamp(13px,4vw,22px);line-height:1.25}.carepips span{opacity:.18;filter:grayscale(1)}.carepips span.on{opacity:1;filter:none}.carepips span{color:#df7190}.btn[data-cd=feed].cd::before{animation-duration:1.9s}.btn[data-cd=clean].cd::before{animation-duration:1.6s}
 .bar{height:8px;background:#cdbb95;border:2px solid var(--ink);position:relative;overflow:hidden}
 .bar>i{position:absolute;left:0;top:0;bottom:0;background:var(--mint);transition:width .4s}
 .bar>i:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 6px,rgba(0,0,0,.12) 6px 8px)}
@@ -378,6 +379,30 @@ const NEXT={egg:'baby',baby:'infant',infant:'child',child:'high',high:'kai',kai:
 const PARAMS={int:'知力',str:'体力',dex:'器用さ',sen:'センス',soc:'社交性',gut:'度胸',per:'根気',sol:'孤独耐性',cur:'好奇心',vir:'徳',mon:'お金',loo:'見た目',hea:'健康',nig:'夜型度'};
 const COMPUTED=['per','sol','cur','hea','nig','mon'];
 const GAUGES={hun:'満腹',cln:'清潔',mood:'機嫌'};
+const CARE_HOURS={baby:.25,infant:1.5,child:4,high:5.5,kai:6.5,shin:8,elder:72};
+const CARE_LIMITS={infant:[8,12],child:[12,12],high:[18,18],kai:[24,24],shin:[24,24]};
+function initCare(p){
+  if(p.careVersion===1)return;
+  p.affection=50;p.hungerEmpty=0;p.dirtEmpty=0;
+  if(p.dying&&(p.dyingGauge==='hun'||p.dyingGauge==='cln')&&CARE_LIMITS[p.stage])p.neglect=0;
+  else{p.dying=false;p.neglect=0;p.aid=[];p.nightPause=false;delete p.dyingGauge;}
+  p.careVersion=1;
+}
+function clearCareTimers(p){if(p.g.hun>0)p.hungerEmpty=0;if(p.g.cln>0)p.dirtEmpty=0;}
+function careRates(p){const base=100/CARE_HOURS[p.stage],c=p.g.cln;const accel=c>=75?1:c>=50?1.2:c>=25?1.5:2;return{hun:base*accel,mood:base*.5*accel,cln:base/3};}
+function careTick(p,dt){
+  initCare(p);const h=dt/HOUR,f=p.sleeping?.15:1,r=careRates(p),before={...p.g};
+  for(const k of Object.keys(GAUGES))p.g[k]=clamp(p.g[k]-r[k]*h*f,0,100);
+  if(!p.sleeping){
+    const mood=(before.mood+p.g.mood)/2;
+    const rate=mood>=75?2:mood>=50?1:mood>=25?0:mood>0?-2:-4;
+    p.affection=clamp(p.affection+(rate-(p.g.hun<=0?1:0))*h/(2*CARE_HOURS[p.stage]),0,100);
+  }
+  clearCareTimers(p);
+  if(!p.sleeping){if(p.g.hun<=0)p.hungerEmpty+=before.hun>0?Math.max(0,dt-before.hun/r.hun*HOUR):dt;if(p.g.cln<=0)p.dirtEmpty+=before.cln>0?Math.max(0,dt-before.cln/r.cln*HOUR):dt;}
+}
+function treatIllness(){const p=pet;if(!p?.dying||p.dyingGauge!=='cln')return;p.dying=false;p.neglect=0;p.dirtEmpty=0;p.poop=0;p.g.cln=100;p.aid=[];p.nightPause=false;ev('病気が治った','good');save();lastDockSig='';update();say('元気になった！');}
+
 
 // ---------- branches ----------
 const BABY=[
@@ -669,7 +694,7 @@ const FOODS=[
   {id:'manhan',name:'満漢全席',rar:'SR',desc:'満腹 100 機嫌 +30',f:p=>{p.g.hun=100;p.g.mood+=30}},
   {id:'goldsoap',name:'金の石けん',rar:'SR',desc:'清潔 100 見た目 +3',f:p=>{p.g.cln=100;p.par.loo+=3}},
   {id:'goldrice',name:'金のおにぎり',rar:'SSR',desc:'ゲージぜんぶ満タン',f:p=>{for(const k in p.g)p.g[k]=100}},
-  {id:'elixir',name:'エリクサー',rar:'SSR',desc:'瀕死から一瞬で回復',f:p=>{if(p.dying){p.dying=false;p.neglect=0;p.kyushi=true;register('special:kyushi');}for(const k in p.g)p.g[k]=Math.max(p.g[k],70);}},
+  {id:'elixir',name:'エリクサー',rar:'SSR',desc:'瀕死から一瞬で回復',f:p=>{if(p.dying){p.dying=false;p.neglect=0;p.hungerEmpty=0;p.dirtEmpty=0;p.kyushi=true;register('special:kyushi');}for(const k in p.g)p.g[k]=Math.max(p.g[k],70);}},
 ];
 const RATES=[['N',55],['R',30],['SR',11],['SSR',3.5],['LEG',.5]];
 const RCOL={N:'#a8a2b4',R:'#7ab8ff',SR:'#c48bff',SSR:'#ffd45e',LEG:'#ff7aa8'};
@@ -1046,6 +1071,7 @@ function migrate(s){const d=defaultSave();for(const k in d)if(s[k]===undefined)s
         else if(p.dyingGauge==='eng')p.dyingGauge=remaining[0];
       }
     }
+    initCare(p);
   }
   return s;}
 // Rebase old accelerated saves once, preserving elapsed ages and remaining timers.
@@ -1097,7 +1123,7 @@ function load(){
   try{const r=localStorage.getItem(SAVE_KEY);if(r){raw=JSON.parse(r);S=migrate(deep(raw));}}catch(e){S=null;raw=null;}
   if(!S)S=defaultSave();restoreSleepPreference(S,raw);rebaseClock(S);pet=S.pet;
 }
-function save(){if(noSave||!S)return false;S.pet=pet;S.clock.real=Date.now();let saved=false;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));saved=true;}catch(e){console.warn('save failed',e.name);}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}return saved;}
+function save(){if(noSave||!S)return false;if(pet?.g&&pet.careVersion===1)clearCareTimers(pet);S.pet=pet;S.clock.real=Date.now();let saved=false;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));saved=true;}catch(e){console.warn('save failed',e.name);}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}return saved;}
 function vnow(){return Date.now();}
 function wipeAll(){try{queuePetPush(true,true);}catch{}noSave=true;localStorage.removeItem(SAVE_KEY);localStorage.removeItem(SLEEP_PREF_KEY);location.reload();}
 function importSave(obj){const b=confirmedSaveBed(obj);localStorage.setItem(SAVE_KEY,JSON.stringify(obj));if(b===null)localStorage.removeItem(SLEEP_PREF_KEY);else persistBed(b);try{queuePetPush(true,true);}catch{}noSave=true;location.reload();}
@@ -1120,7 +1146,7 @@ function newPet(name,kind='normal'){
   const L=S.lineage,v=vnow();const par={};for(const k in PARAMS)par[k]=5;par.vir=10;par.hea=20;
   if(kind==='normal'){(L.parentTop||[]).forEach(k=>par[k]+=3);if(L.heir)par[L.heir]=(par[L.heir]||0)+5;}
   pet={name,kind,gen:L.gen+1,born:v,t:v,stage:'egg',stageStart:v,alive:true,rng:(Math.random()*2**31)|0,eggHue:(Math.random()*360)|0,
-    g:{hun:80,cln:80,mood:80},par,coins:Math.round((L.carryCoins||0)+(S.bank||0))+30,poop:0,neglect:0,dying:false,aid:[],lastAid:0,recoverUntil:0,
+    g:{hun:100,cln:100,mood:100},careVersion:1,affection:50,hungerEmpty:0,dirtEmpty:0,par,coins:Math.round((L.carryCoins||0)+(S.bank||0))+30,poop:0,neglect:0,dying:false,aid:[],lastAid:0,recoverUntil:0,
     sleeping:false,sleepReason:null,sleepUsed:0,sleepDay:0,skipNight:0,wasIn:false,preSleep:0,
     form:{},log:[],cnt:{},day:{key:0,games:{},acts:{},buys:{}},drips:[],items:{},warm:0,
     constitution:kind==='yapi'?1:L.constitution,heir:L.heir,emptyHours:0,speedUsed:false,kyushi:false,everDying:false,
@@ -1132,7 +1158,7 @@ function newPet(name,kind='normal'){
 function ev(text,kind='',t){if(!pet)return;pet.log.push({t:t||pet.t,text,kind});if(pet.log.length>120)pet.log.shift();}
 function stageIdx(s){return STAGES.indexOf(s)}
 function atLeast(s){return stageIdx(pet.stage)>=stageIdx(s)}
-function lines(){const l=STAGE[pet.stage].lines;if(!l)return null;let m=pet.constitution||1;if(pet.kind==='yapi')m*=.5;if(pet.t<pet.recoverUntil)m*=.7;return{dying:l[0]*HOUR*m,death:l[1]*HOUR*m};}
+function lines(){const l=CARE_LIMITS[pet.stage];if(!l)return null;return{dying:l[0]*HOUR,death:l[1]*HOUR};}
 function dayCheck(){const k=nightKey(pet.t);if(pet.day.key!==k){pet.day={key:k,games:{},acts:{},buys:{},outings:0};}}
 function evolutionCoins(p){return Math.max(0,p.coins-Math.min(p.coins,Math.max(0,p.neutralCoins||0)));}
 function syncMon(){const p=pet;const previous=Number.isFinite(p.walletTracked)?p.walletTracked:p.coins;const spent=Math.max(0,previous-p.coins);p.neutralCoins=clamp((p.neutralCoins||0)-spent,0,Math.max(0,p.coins));p.walletTracked=p.coins;p.par.mon=clamp(evolutionCoins(p)/12,0,80);for(const k in p.par)p.par[k]=clamp(p.par[k],0,100);}
@@ -1144,28 +1170,26 @@ function simulateTo(v){if(!pet||!pet.alive)return;let g=0;while(pet.alive&&pet.t
 function step(dt){
   const p=pet,st=p.stage,h=dt/HOUR;dayCheck();
   if(st==='egg'){if(p.t+dt-p.stageStart>=STAGE.egg.dur)evolve();return;}
-  if(p.outing){if(inWindow(p.t))p.outing.until=Math.min(p.outing.until,p.t);outingStep(dt);if(!p.outing)sleepLogic(0);if(p.t+dt-p.stageStart>=STAGE[st].dur&&!p.outing)evolve();return;}
+  if(p.outing){if(inWindow(p.t))p.outing.until=Math.min(p.outing.until,p.t);outingStep(dt);if(!p.outing)sleepLogic(0);}
   sleepLogic(dt);
-  const m=STAGE[st].decay,slp=p.sleeping,f=slp?.15:1;const sol=clamp(p.par.sol/100,0,.5);
-  p.g.hun-=9*m*h*f*roomFx('hunDecay');p.g.cln-=(5+p.poop*2)*m*h*f*roomFx('clnDecay');p.g.mood-=8*m*h*f*(1-sol)*roomFx('moodDecay');
-  if(!slp&&rnd()<.35*h*m){p.poop=Math.min(4,p.poop+1);p.g.cln-=10;if(p.poop>=3)ev('うんちが山になってきた','danger',p.t);}
+  const slp=p.sleeping;careTick(p,dt);
+  if(!slp){p.poop=Math.min(4,Math.floor((100-p.g.cln)/25));}
   for(const k in p.g)p.g[k]=clamp(p.g[k],0,100);
   p.drips=p.drips.filter(d=>{if(p.t>=d.until)return false;p.par[d.par]+=d.rate*h;return true;});
   const empty=Object.keys(p.g).filter(k=>p.g[k]<=0);
-  if(empty.length){p.par.hea-=.5*h;p.emptyHours+=h;}
+  if(p.g.hun<=0||p.g.cln<=0){p.par.hea-=.5*h;p.emptyHours+=h;}
   if(p.g.mood<30&&!slp)p.par.sol+=.3*h;
   if(roomFx('nig')>1&&hourOf(p.t)>=22)p.par.nig+=.2*h;
   const L=lines();
   if(L){
     if(p.dying){if(!slp&&!p.nightPause)p.neglect+=dt;
-      if(!slp&&p.aid.length&&p.t-p.lastAid>30*MIN){p.aid.pop();p.lastAid=p.t;ev('応急処置が途切れて、少し悪化した','danger',p.t);}
+      if(p.dyingGauge==='hun'&&!slp&&p.aid.length&&p.t-p.lastAid>30*MIN){p.aid.pop();p.lastAid=p.t;ev('応急処置が途切れて、少し悪化した','danger',p.t);}
       if(p.neglect>=L.death){die('neglect');return;}}
-    else if(empty.length&&!slp){p.neglect+=dt;if(p.neglect>=L.dying){p.dying=true;p.everDying=true;p.aid=[];p.lastAid=p.t;p.dyingGauge=lowestGauge();ev(`瀕死になった（${GAUGES[p.dyingGauge]}が空のまま）`,'danger',p.t);}}
-    else if(!empty.length)p.neglect=Math.max(0,p.neglect-dt*3);
+    else if(!slp&&(p.hungerEmpty>=L.dying||p.dirtEmpty>=L.dying)){p.dying=true;p.aid=[];p.lastAid=p.t;p.neglect=0;p.outing=null;p.dyingGauge=p.hungerEmpty>=L.dying?'hun':'cln';if(p.dyingGauge==='hun')p.everDying=true;ev(p.dyingGauge==='cln'?'不衛生が続いて病気になった':'空腹が続いて瀕死になった','danger',p.t);}
   }
   if(!p.dying&&atLeast('infant')&&rnd()<h/5)happening();
   lifeEventCheck();
-  if(p.t+dt-p.stageStart>=STAGE[st].dur&&!p.dying)evolve();
+  if(p.t+dt-p.stageStart>=STAGE[st].dur&&!p.dying&&!p.outing)evolve();
 }
 function lowestGauge(){let k='hun';for(const x in pet.g)if(pet.g[x]<pet.g[k])k=x;return k;}
 function sleepLogic(dt){
@@ -1192,7 +1216,7 @@ function happening(){if(pet.sleeping)return;const ok=HAPPEN.filter(x=>atLeast(x.
 // ---------- outing ----------
 function canOuting(){const p=pet;if(!p||!p.alive||p.dying||p.sleeping||p.outing||inWindow(p.t))return'今はでかけられない';if(!OUTING_DUR[p.stage])return'まだ小さすぎる';if((p.day.outings||0)>=2)return'今日はもう2回でかけた';if(Math.min(...Object.values(p.g))<30)return'ゲージが30以上ないと心配';return null;}
 function startOuting(){const p=pet;p.day.outings=(p.day.outings||0)+1;p.outing={start:p.t,until:p.t+OUTING_DUR[p.stage]*HOUR};ev('おでかけした','',p.t);save();}
-function outingStep(dt){const p=pet,h=dt/HOUR;p.g.hun-=3*h;p.g.cln-=2*h;for(const k in p.g)p.g[k]=clamp(p.g[k],5,100);
+function outingStep(dt){const p=pet;
   if(p.t+dt>=p.outing.until){const r=rnd();let txt=SOUVENIR[Math.floor(rnd()*SOUVENIR.length)],gift='';
     if(r<.45){const c=10+Math.floor(rnd()*35);p.coins+=c;gift=`${c}コインを持って帰ってきた`;}
     else if(r<.7){const f=rnd()<.7?'onigiri_g':'cake';S.inv[f]=(S.inv[f]||0)+1;gift=`お土産：${FOODS.find(x=>x.id===f).name}`;}
@@ -1246,7 +1270,7 @@ function evolve(){
   if(p.kind==='yapi'){name=YAPI_STAGE[to];}
   else{const x=branchFor(to);if(to==='baby')p.form.baby=x.id;else if(to==='infant')p.form.infant=x.id;else if(to==='child')p.form.child=x.id;else if(to==='high')p.form.high=x.id;else if(to==='kai')p.form.kai=x.id;else if(to==='shin')p.form.shin=x.id;name=x?x.name:'老人';}
   if(to==='elder'&&p.kind!=='yapi')name='老人';
-  p.stageStart+=STAGE[from].dur;p.stage=to;p.outing=null;
+  p.stageStart+=STAGE[from].dur;p.stage=to;p.outing=null;if(to==='baby'||to==='elder'){p.hungerEmpty=0;p.dirtEmpty=0;}
   if(stageIdx(to)>=3)for(const k in p.par)if(!COMPUTED.includes(k))p.par[k]*=.6;
   const coins=EVO_COINS[to]||0;p.coins+=coins;
   const zk=p.kind==='yapi'?'yapi:'+to:zkeyOf(to,p.form);register(zk);
@@ -1279,14 +1303,14 @@ function die(kind){
 
 // ---------- actions ----------
 const COOL=3500;
-function cooling(id){return pet.cool[id]&&Date.now()-pet.cool[id]<COOL;}
+function cooling(id){return pet.cool[id]&&Date.now()-pet.cool[id]<(id==='feed'?1900:id==='clean'?1600:COOL);}
 function gain(par,amt,act){const d=pet.day;d.acts[act]=(d.acts[act]||0)+1;const n=d.acts[act];const mult=n<=6?1:n<=12?.4:.1;pet.par[par]+=amt*mult;}
 function careBonus(act,gk){const p=pet;if(gk&&p.g[gk]>20&&p.g[gk]<75)p.par.per+=.15;const hr=hourOf(p.t);if(hr>=22||hr<4)p.par.nig+=.3;const d=p.day;d.kinds=d.kinds||{};if(!d.kinds[act]){d.kinds[act]=1;p.par.cur+=.3;}p.cnt[act]=(p.cnt[act]||0)+1;}
 const ACTIONS={
-  feed:{f(){const p=pet;if(p.g.hun>=95){p.g.mood-=5;p.par.hea-=.3;return'もうおなかいっぱい…';}careBonus('feed','hun');p.g.hun+=32;gain('str',.15,'feed');return'もぐもぐ';}},
-  clean:{f(){const p=pet;careBonus('clean','cln');const had=p.poop;p.poop=0;p.g.cln+=had?35:45;gain('loo',.2,'clean');p.par.hea+=.1;return had?'うんちを片付けた':'ぴかぴか';}},
-  talk:{f(){const p=pet;careBonus('talk','mood');p.g.mood+=16;gain('soc',.2,'talk');gain('vir',.05,'talk2');return['うれしそう','にこにこ','おしゃべりした'][Math.floor(Math.random()*3)];}},
-  ayasu:{f(){const p=pet;careBonus('ayasu','mood');p.g.mood+=14;gain('vir',.15,'ayasu');gain('soc',.1,'ayasu2');return['きゃっきゃ','ゆらゆら～','にこっ'][Math.floor(Math.random()*3)];}},
+  feed:{f(){const p=pet;if(p.g.hun>=100)return'もうおなかいっぱい…';careBonus('feed','hun');p.g.hun+=100/3;gain('str',.15,'feed');return'もぐもぐ';}},
+  clean:{f(){const p=pet;careBonus('clean','cln');const had=p.poop;p.poop=0;p.g.cln=100;gain('loo',.2,'clean');p.par.hea+=.1;return had?'うんちを片付けた':'ぴかぴか';}},
+  talk:{f(){const p=pet;careBonus('talk','mood');p.g.mood+=100/3;gain('soc',.2,'talk');gain('vir',.05,'talk2');return['うれしそう','にこにこ','おしゃべりした'][Math.floor(Math.random()*3)];}},
+  ayasu:{f(){const p=pet;careBonus('ayasu','mood');p.g.mood+=100/3;gain('vir',.15,'ayasu');gain('soc',.1,'ayasu2');return['きゃっきゃ','ゆらゆら～','にこっ'][Math.floor(Math.random()*3)];}},
   study:{f(){const p=pet;careBonus('study');p.g.mood-=6;gain('int',1*roomFx('study'),'study');return'べんきょうした';}},
   sport:{f(){const p=pet;careBonus('sport');p.g.hun-=6;gain('str',1*roomFx('sport'),'sport');return'あせをかいた';}},
   friend:{f(){const p=pet;careBonus('friend');p.g.mood+=8;gain('soc',1,'friend');return'ともだちとあそんだ';}},
@@ -1296,10 +1320,10 @@ const ACTIONS={
   work:{f(){const p=pet;careBonus('work');const d=p.day;d.work=(d.work||0)+1;p.g.mood-=6;gain('per',.5,'work');if(d.work<=6){p.coins+=30;return'はたらいた（+30）';}return'はたらいた（今日はもう稼げない）';}},
   rest:{f(){const p=pet;careBonus('rest');p.g.mood+=10*roomFx('rest');return'ひとやすみ';}},
 };
-function doAction(id){pet.cool[id]=Date.now();const r=ACTIONS[id].f();for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);syncMon();save();return r;}
+function doAction(id){pet.cool[id]=Date.now();const r=ACTIONS[id].f();for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);clearCareTimers(pet);syncMon();save();return r;}
 function aid(kind){const p=pet;if(!p.dying||p.aid.includes(kind))return null;let ok=Math.random()<.8;if(p.items.medicine>0){ok=true;p.items.medicine--;}p.lastAid=p.t;if(!ok)return false;
   p.aid.push(kind);p.neglect=Math.max(0,p.neglect-HOUR);
-  if(p.aid.length>=3){p.dying=false;p.neglect=0;for(const k in p.g)p.g[k]=Math.max(p.g[k],45);p.recoverUntil=p.t+8*HOUR;p.kyushi=true;register('special:kyushi');ev('九死に一生を得た','good',p.t);}
+  if(p.aid.length>=3){p.dying=false;p.neglect=0;for(const k in p.g)p.g[k]=Math.max(p.g[k],45);clearCareTimers(p);p.recoverUntil=p.t+8*HOUR;p.kyushi=true;register('special:kyushi');ev('九死に一生を得た','good',p.t);}
   save();return true;}
 function gameReward(gid,score){const g=GAMES.find(x=>x.id===gid),d=pet.day;
   if(g.neutral){syncMon();const coins=clamp(Math.floor(Number(score)||0),0,30);pet.coins+=coins;pet.neutralCoins+=coins;pet.walletTracked=pet.coins;d.games[gid]=(d.games[gid]||0)+1;syncMon();save();return{gain:0,coins,neutral:true};}const n=d.games[gid]||0;d.games[gid]=n+1;const gainv=n<5?GAME_GAIN[n]:0;let coins=0;
@@ -1748,7 +1772,7 @@ function showFeedback(){
 function buildStatic(){
   $('#memo-open').addEventListener('click',showFeedback);
   installGameTouchGuards();
-  const mt=$('#meters');for(const k in GAUGES)mt.append(el('div',{cls:'meter',id:'m_'+k},el('div',{cls:'lab'},iconEl(k),GAUGES[k]),el('div',{cls:'bar'},el('i'))));
+  const mt=$('#meters');for(const k in GAUGES)mt.append(el('div',{cls:'meter',id:'m_'+k},el('div',{cls:'lab'},iconEl(k),GAUGES[k]),el('div',{cls:'carepips'},...[0,1,2].map(()=>el('span',{},({hun:'🍙',cln:'✨',mood:'♥'})[k])))));
   const nav=$('#nav');[['zukan','star','ずかん'],['status','stat','ステータス'],['log','log','きろく'],['graves','grave','おはか'],['settings','gear','せってい']].forEach(([id,ic,lab])=>nav.append(el('button',{on:{click:()=>{snd('tap');openScreen(id)}}},iconEl(ic),el('span',{},lab),el('span',{cls:'dot',id:'dot_'+id}))));
   cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const sc=Math.min(r.width/W,r.height/H);const ox=(r.width-W*sc)/2,oy=(r.height-H*sc)/2;onSceneTap((e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc);});
   document.addEventListener('pointerdown',e=>{const b=e.target.closest('.btn,.pbtn');if(!b)return;const r=b.getBoundingClientRect();const s=el('span',{cls:'rip'});s.style.left=(e.clientX-r.left)+'px';s.style.top=(e.clientY-r.top)+'px';b.append(s);setTimeout(()=>s.remove(),500);},true);}
@@ -1760,7 +1784,7 @@ function onSceneTap(x,y){if(evo){cheer();return;}if(!pet)return;
   if(Math.abs(x-petX)<11&&y>FEET-30){const d=pet.day;d.pat=(d.pat||0)+1;if(d.pat<=20)pet.g.mood=Math.min(100,pet.g.mood+2);happyUntil=performance.now()+900;beh={type:'hop',until:performance.now()+700};burst('heart',petX,FEET-20,4);snd('happy');say(pet.dying?'……':['えへへ','くすぐったい','もっと！','♪'][Math.floor(Math.random()*4)]);}
   else if(!pet.dying&&!act){beh={type:'walk',target:clamp(x,14,74),until:performance.now()+8000};burst('spark',x,y,2);}}
 
-function dockSig(){if(!pet)return'none'+S.mourned;return[pet.alive,pet.stage,pet.sleeping,pet.dying,pet.aid.join(),S.mourned,!!pet.outing,!!evo,!!deathA,pet.kind,S.inv.elixir||0].join('|');}
+function dockSig(){if(!pet)return'none'+S.mourned;return[pet.alive,pet.stage,pet.sleeping,pet.dying,pet.dyingGauge,pet.aid.join(),S.mourned,!!pet.outing,!!evo,!!deathA,pet.kind,S.inv.elixir||0].join('|');}
 function btn(label,icon,on,cls='',cdId){const b=el('button',{cls:'btn '+cls,on:{click:()=>{if(cdId&&pet&&cooling(cdId)){b.classList.remove('cdng');void b.offsetWidth;b.classList.add('cdng');return;}on(b);}}},iconEl(icon),el('span',{},label));if(cdId)b.dataset.cd=cdId;return b;}
 function buildDock(){
   const d=$('#dock');d.innerHTML='';const p=pet;
@@ -1775,6 +1799,7 @@ function buildDock(){
     const on=e=>{e.preventDefault();warming=true;b.classList.add('hold');snd('tap');},off=()=>{warming=false;b.classList.remove('hold');};
     b.addEventListener('pointerdown',on);['pointerup','pointerleave','pointercancel'].forEach(x=>b.addEventListener(x,off));d.append(b);
     d.append(el('div',{cls:'dockmsg small'},'押している間、ふ化が3倍速。たくさん温めると…？'));return;}
+  if(p.dying&&p.dyingGauge==='cln'){d.append(el('div',{cls:'dockmsg'},'病気になっちゃった…'),btn('治療する','pill',()=>treatIllness(),'full hot'));return;}
   if(p.dying){
     d.append(el('div',{cls:'aidhead'},el('span',{},'応急処置 3つ成功させて！'),el('span',{cls:'pips'},...[0,1,2].map(i=>el('i',{cls:i<p.aid.length?'on':''})))));
     [['water','水を飲ませる','water'],['food','栄養をとらせる','food'],['warm','あたためる','fire'],['voice','声をかける','talk']].forEach(([k,l,ic])=>{const done=p.aid.includes(k);const b=btn(l,ic,b=>doAid(k,b),done?'done':'');if(done)b.disabled=true;d.append(b);});
@@ -1807,16 +1832,16 @@ function update(){
   $('#clockT').textContent=fmtClock(v);$('#clockD').textContent=fmtDate(v);$('#coinN').textContent=Math.floor(coinsNow());
   if(!p){$('#pname').textContent='おまえっち';$('#psub').innerHTML='<span class="chip">たまご待ち</span>';}
   else{$('#pname').textContent=p.name;const om=p.alive&&omenText();$('#psub').innerHTML=`<span class="chip gen">${p.kind==='yapi'?'やぴ':p.gen+'代目'}</span><span class="chip">${evo?'進化中':p.alive?nameOfStage(p):'おはか'}</span>${p.constitution>1?'<span class="chip">丈夫</span>':p.constitution<1?'<span class="chip">ひ弱</span>':''}${om?'<span class="chip omen">進化の気配</span>':''}`;}
-  for(const k in GAUGES){const m=$('#m_'+k),on=p&&p.alive&&p.stage!=='egg',val=on?p.g[k]:0;m.querySelector('.bar>i').style.width=val+'%';m.classList.toggle('low',val<35&&val>0);m.classList.toggle('empty',!!(on&&val<=0));m.style.opacity=on?1:.45;
+  for(const k in GAUGES){const m=$('#m_'+k),on=p&&p.alive&&p.stage!=='egg',val=on?p.g[k]:0;m.querySelectorAll('.carepips span').forEach((x,i)=>x.classList.toggle('on',i<Math.ceil(val*3/100-1e-9)));m.classList.toggle('low',val<35&&val>0);m.classList.toggle('empty',!!(on&&val<=0));m.style.opacity=on?1:.45;
     if(on&&prevG[k]!==undefined&&val>prevG[k]+2){m.classList.remove('up');void m.offsetWidth;m.classList.add('up');}prevG[k]=val;}
   const life=$('#life'),warn=$('#warn');warn.className='warn';
   if(p&&p.alive){const sd=STAGE[p.stage].dur,e2=v-p.stageStart;const nx=NEXT[p.stage];
     life.innerHTML=`<div class="row"><span>${p.stage==='egg'?'うまれるまで':nx?'つぎの段階まで':'最期のときまで'}</span><span>${evo?'進化中…':fmtDur(sd-e2)}</span></div><div class="bar"><i style="width:${clamp(e2/sd*100,0,100)}%"></i></div><div class="row muted"><span>${evo?'？？？':titleOf(p)}</span><span>生まれて${fmtDur(v-p.born)}</span></div>`;
     const L=lines();
-    if(p.dying){warn.className='warn show';warn.innerHTML=`瀕死！<br>${p.nightPause?'夜は時計が止まる':'死亡まで '+fmtHM(L.death-p.neglect)}`;}
+    if(p.dying){warn.className='warn show';warn.textContent=p.dyingGauge==='cln'?'病気になった！ 治療してあげよう':'瀕死！ 応急処置してあげよう';}
     else if(p.outing){warn.className='warn show calm';warn.innerHTML=`おでかけ中<br>あと${fmtHM(p.outing.until-v)}`;}
     else if(p.sleeping){warn.className='warn show calm';warn.innerHTML=`おやすみ中<br>${String(Math.floor(S.settings.wake/60)).padStart(2,'0')}:${String(S.settings.wake%60).padStart(2,'0')}に起きる`;}
-    else if(L&&p.neglect>0){warn.className='warn show'+(Object.values(p.g).some(x=>x<=0)?'':' calm');warn.innerHTML=`ほうち ${fmtHM(p.neglect)}<br>瀕死まで ${fmtHM(L.dying-p.neglect)}`;}
+    else if(p.g.hun<=0||p.g.cln<=0){warn.className='warn show calm';warn.textContent=p.g.hun<=0?'おなかぺこぺこ':'そうじしてほしい';}
     else if(p.stage==='baby'){warn.className='warn show calm';warn.innerHTML='赤ちゃんは<br>死なない';}
     if(p.poop>prevPoop&&p.stage!=='egg'&&!p.outing){burst('puff',[8,74,18,62][p.poop-1]+2,FLOOR+14,4);snd('puri');if(!busy())say('ぷりっ');}prevPoop=p.poop;
     if(p.log.length!==prevLogLen){const nw=p.log.slice(Math.max(0,prevLogLen>p.log.length?p.log.length-1:prevLogLen));nw.forEach(e=>{if(e.kind==='hap'&&!busy()){bangUntil=performance.now()+1400;say(e.text,2600);snd('bang');}});prevLogLen=p.log.length;}
@@ -1825,7 +1850,7 @@ function update(){
   const sig=dockSig();if(sig!==lastDockSig){lastDockSig=sig;buildDock();}
   const now=performance.now();if(p&&p.alive&&p.stage!=='egg'&&!p.sleeping&&!p.outing&&now-lastIdle>9000&&!busy()){lastIdle=now;if(Math.random()<.55)say(idleLine());}
   $('#dot_graves').classList.toggle('on',!!(p&&!p.alive));}
-function idleLine(){const p=pet;if(p.dying)return'……たすけて';const g=p.g;
+function idleLine(){const p=pet;if(p.dying)return p.dyingGauge==='cln'?'ぐあいがわるい…':'……たすけて';const g=p.g;
   if(g.hun<25)return'おなかすいた…';if(g.cln<25)return'なんかくさい…';if(g.mood<25)return'かまって…';
   const om=omenText();if(om&&Math.random()<.6)return'（'+om+'）';
   if(p.kind==='yapi'&&atLeast('child'))return['なんか作るか','それアプリにできるな','ドーパミン出したい','pushしていい？','おもろ'][Math.floor(Math.random()*5)];
@@ -2058,10 +2083,10 @@ function forecastPush(cfg,track,realNow=Date.now()){
     const at=p.t,L=lines();
     if(!p.sleeping&&!p.outing&&!p.dying){
       for(const k of Object.keys(GAUGES))if(p.g[k]<=35)record(k,at);
-      if(L&&p.neglect>0&&Object.values(p.g).some(v=>v<=0)&&L.dying-p.neglect<=30*MIN)record('pre_dying',at);
+      if(L&&p.hungerEmpty>0&&L.dying-p.hungerEmpty<=30*MIN)record('pre_dying',at);
     }
     if(p.dying&&!p.nightPause&&!p.sleeping){
-      record('dying',at);if(L&&L.death-p.neglect<=30*MIN)record('pre_death',at);
+      if(p.dyingGauge==='cln')record('cln',at);else record('dying',at);if(L&&L.death-p.neglect<=30*MIN)record('pre_death',at);
     }
     if(!p.sleeping&&!p.outing&&p.ev?.pending&&p.ev.pending.stage===p.stage){
       const n=Object.keys(p.ev.fired||{}).filter(k=>k.startsWith(p.stage)&&/^\d+$/.test(k.slice(p.stage.length))).length;
