@@ -278,7 +278,10 @@ input[type=text],select{font-family:inherit;font-size:16px;width:100%;padding:8p
 .cell.secret{background:#2b2135;color:#c8b8e8}
 .cell.secret.unk{background:#3a2f55}
 .choices button.mid{background:#fff2b0}
-.eggpick{display:flex;gap:8px;margin-bottom:8px}
+.eggpick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.eggopt{min-width:30%}
+.snapbtn{position:absolute;right:12px;top:12px;z-index:3;background:rgba(43,33,53,.72);color:#fff6e8;border:2px solid #fff6e8;border-radius:10px;font-size:12px;padding:3px 8px;line-height:1.2}
+.album{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.album .shot{display:flex;flex-direction:column;gap:2px;padding:3px;background:var(--paper2);border:2px solid var(--ink)}.album img{width:100%;image-rendering:pixelated;display:block}.album small{font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.life .row.cam{color:#2f8a6f;font-size:12px}
 .eggopt{flex:1;background:#fff8e8;border:3px solid var(--paper3);padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .eggopt canvas{image-rendering:pixelated}
 .eggopt b{font-weight:normal;font-size:14px}.eggopt small{font-size:11px;opacity:.7}
@@ -355,6 +358,7 @@ input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px;t
   </div>
   <div class="screen">
     <canvas id="scene"></canvas>
+    <button type="button" class="snapbtn" id="snapbtn" aria-label="写真を撮る">撮る</button>
     <div class="bubble" id="bubble"></div>
     <div class="flash" id="flash"></div>
   </div>
@@ -529,17 +533,17 @@ const SYS=[
   {id:'night',name:'夜職',w:{beauty:.7,love:.3,nig:1.1}},
   {id:'beauty',name:'美容',w:{beauty:1,nig:-.2}},
   {id:'money',name:'金銭',w:{money:1}},
-  {id:'yankee',name:'不良',w:{play:.9,reb:1.2}},
+  {id:'yankee',name:'不良',w:{play:.9,reb:1.5}},
   {id:'gamble',name:'ギャンブル',w:{gamble:1}},
   {id:'gakureki',name:'学歴',w:{study:1}},
   {id:'otaku',name:'オタク',w:{otaku:1}},
   {id:'game',name:'ゲーム',w:{game:1}},
   {id:'shiso',name:'思想',w:{occult:1}},
-  {id:'jiko',name:'自己研鑽',w:{play:.4,study:.4,money:.3,grt:1.2}},
+  {id:'jiko',name:'自己研鑽',w:{play:.4,study:.4,money:.3,grt:1.6}},
   {id:'shako',name:'社交',w:{play:.9,soc:1.2}},
   {id:'net',name:'ネット',w:{net:1,soc:-.3}},
-  {id:'hasshin',name:'発信',w:{net:.5,subcul:.45,otaku:.45,beauty:.4,app:1.1}},
-  {id:'seikatsu',name:'生活',w:{quiet:3.2}},
+  {id:'hasshin',name:'発信',w:{net:.5,subcul:.45,otaku:.45,beauty:.4,app:1.4}},
+  {id:'seikatsu',name:'生活',w:{quiet:3.8}},
   {id:'subcul',name:'サブカル',w:{subcul:1}},
 ];
 const SYS_NAME=Object.fromEntries(SYS.map(s=>[s.id,s.name]));
@@ -559,7 +563,7 @@ const SCENE=[
   {id:'kigyo',sys:'money',name:'自称起業家',w:{app:.8,grt:-.8}},
   {id:'bousou',sys:'yankee',name:'暴走族',w:{nig:.9,play:.3}},
   {id:'hangure',sys:'yankee',name:'半グレ',w:{money:.6,reb:.5,soc:-.4}},
-  {id:'mild',sys:'yankee',name:'マイルドヤンキー',w:{soc:1.4}},
+  {id:'mild',sys:'yankee',name:'マイルドヤンキー',w:{soc:1.8}},
   {id:'pachinkasu',sys:'gamble',name:'パチンカス',w:{grt:-1}},
   {id:'pachipro',sys:'gamble',name:'パチプロ',w:{grt:1,soc:-.3}},
   {id:'keiba',sys:'gamble',m:'競馬おじさん',f:'競馬おばさん',w:{soc:.8,nig:-.8}},
@@ -577,7 +581,7 @@ const SCENE=[
   {id:'inbou',sys:'shiso',name:'陰謀論者',w:{net:.6,reb:.8}},
   {id:'shizen',sys:'shiso',name:'自然派界隈',w:{reb:-.8,grt:.6}},
   {id:'ishiki',sys:'jiko',name:'意識高い系',w:{app:.9,study:.3,money:.3}},
-  {id:'kintorek',sys:'jiko',name:'筋トレ狂',w:{play:1,soc:-.5}},
+  {id:'kintorek',sys:'jiko',name:'筋トレ狂',w:{play:1.3,soc:-.5}},
   {id:'minimal',sys:'jiko',name:'ミニマリスト',w:{quiet:2,app:-.5,spend:-.6}},
   {id:'paripi',sys:'shako',name:'パリピ',w:{nig:.9,soc:.4}},
   {id:'fes',sys:'shako',name:'フェス民',w:{'sub:music':1.2,nig:.3}},
@@ -588,7 +592,7 @@ const SCENE=[
   {id:'vtuber',sys:'hasshin',name:'VTuber',w:{otaku:1.2,soc:-.3}},
   {id:'utaite',sys:'hasshin',name:'歌い手',w:{'sub:music':1.6,subcul:.4}},
   {id:'kamie',sys:'hasshin',name:'神絵師',w:{'sub:create':1.3,grt:.6,soc:-.4}},
-  {id:'teihen',sys:'hasshin',name:'底辺配信者',w:{grt:-1.2,net:.6}},
+  {id:'teihen',sys:'hasshin',name:'底辺配信者',w:{grt:-1.5,net:.9}},
   {id:'influ',sys:'hasshin',name:'インフルエンサー',w:{beauty:.8,soc:.8}},
   {id:'jikka',sys:'seikatsu',name:'実家の守護神',w:{grt:-1,soc:-.6}},
   {id:'teinei',sys:'seikatsu',name:'丁寧な暮らし界隈',w:{grt:.9,nig:-.8}},
@@ -1012,9 +1016,9 @@ function rollGacha(){let x=Math.random()*100,r='N';for(const[k,w]of RATES){if(x<
   save();return{...it,rar:r,dup};}
 // 置いている家具の効果。grade 2（いいやつ）は効果1.3倍
 function gradeOf(id){return S.room.owned[id]||0;}
-function roomFx(key){let m=1;for(const id of S.room.placed){const f=FURN.find(x=>x.id===id);if(f&&f.fx[key])m*=f.fx[key];}return m;}
+function roomFx(key){let m=1;for(const id of S.room.placed){const f=FURN.find(x=>x.id===id);if(f&&f.fx[key])m*=f.fx[key];}for(const st of doneSets())if(st.fx[key])m*=st.fx[key];return m;}
 function roomSum(){const s={soc:0,app:0,reb:0,grt:0,nig:0,toySlot:0,lure:{}};for(const id of S.room.placed){const f=FURN.find(x=>x.id===id);if(!f)continue;const k=gradeOf(id)===2?1.3:1;
-  for(const a in f.fx.ax||{})s[a]+=f.fx.ax[a]*k;if(f.fx.nig)s.nig+=f.fx.nig*k;if(f.fx.toySlot)s.toySlot+=f.fx.toySlot;for(const v in f.fx.lure||{})s.lure[v]=(s.lure[v]||0)+f.fx.lure[v];}return s;}
+  for(const a in f.fx.ax||{})s[a]+=f.fx.ax[a]*k;if(f.fx.nig)s.nig+=f.fx.nig*k;if(f.fx.toySlot)s.toySlot+=f.fx.toySlot;for(const v in f.fx.lure||{})s.lure[v]=(s.lure[v]||0)+f.fx.lure[v];}for(const st of doneSets()){for(const a in st.fx.ax||{})s[a]+=st.fx.ax[a];if(st.fx.nig)s.nig+=st.fx.nig;for(const v in st.fx.lure||{})s.lure[v]=(s.lure[v]||0)+st.fx.lure[v];}return s;}
 function placedOf(kind){return S.room.placed.filter(id=>{const f=FURN.find(x=>x.id===id);return f&&f.kind===kind;});}
 const FLOOR_SLOTS=[3,64,22,76,34],WALL_SLOTS=[36,64,50],TOY_SLOTS=[30,58,16,72,44];
 function slotLimit(kind){const sl=S.slots||{};if(kind==='floor')return sl.furn||3;if(kind==='wall')return sl.wall||2;if(kind==='toy')return Math.min(5,(sl.toy||2)+roomSum().toySlot);if(kind==='center')return sl.center||3;return 0;}
@@ -1258,8 +1262,9 @@ function artSprite(key,expr){
   px_.forEach((v,i)=>{if(!v)return;const y=i>>5;if(y<top)top=y;x.fillStyle=pal[v-1];x.fillRect(i&31,y,1,1);});c.h=32-top;return artCache[ck]=c;
 }
 function lookOf(p){
-  const L=baseLook(p),f=p.form||{};const id={high:f.high,kai:f.kai,shin:f.shin,elder:L.girl?'baba':'jiji'}[p.stage];
+  const L=baseLook(p),f=p.form||{};const id={high:f.high,kai:f.kai,shin:f.shin,elder:f.elder==='legend'?f.shin:(L.girl?'baba':'jiji')}[p.stage];
   if(p.kind!=='yapi'){const k=artKey(id,L.girl);if(k)L.art=k;}
+  if(p.stage==='elder'&&f.elder==='legend')L.legend=1;if(p===pet&&S?.wearOn&&L.art&&WEAR_BY[S.wearOn])L.wear=S.wearOn;
   return L;
 }
 function baseLook(p){
@@ -1300,7 +1305,7 @@ function charHeight(L){if(L.art&&ART[L.art])return artSprite(L.art,'normal').h;i
 
 // draw with feet bottom at (cx, by)
 function drawChar(ctx,L,cx,by,expr='normal',t=0){
-  if(L.art&&typeof ART!=='undefined'&&ART[L.art]){ctx.drawImage(artSprite(L.art,expr),Math.round(cx)-16,Math.round(by)-32);return;}
+  if(L.art&&typeof ART!=='undefined'&&ART[L.art]){const sp=artSprite(L.art,expr);ctx.drawImage(sp,Math.round(cx)-16,Math.round(by)-32);const top=32-sp.h;if(L.wear)drawWear(ctx,L.wear,cx,by,top);if(L.legend)drawLegendFx(ctx,cx,by,top,t);return;}
   if(L.type==='egg'){if(L.yapi){drawMap(ctx,EGG,cx-6,by-14,{B:'#1c1a22',W:'#ffe9f0'});px(ctx,cx-3,by-11,'#ff7aa8',2,1);}else drawMap(ctx,EGG,cx-6,by-14,{B:hueColor(L.hue,70,65)});return;}
   if(L.type==='blob'){
     const B=BODIES[L.body||'round'];const ox=cx-Math.floor(B.w/2),oy=by-B.map.length-(L.float?2+Math.round(Math.sin(t/300)):0);
@@ -1388,7 +1393,7 @@ function face(ctx,ox,oy,expr,F){
   else if(expr==='sleepy'){px(ctx,ox+mx,oy+my+1,M,2,1);}
   else px(ctx,ox+mx,oy+my,M,2,1);
 }
-function charCanvas(L,expr='normal'){const h=L.art?34:Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');drawChar(x,L,L.art?16:15,h-1,expr,0);return c;}
+function charCanvas(L,expr='normal'){const h=L.art?(L.legend||L.wear?38:34):Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');drawChar(x,L,L.art?16:15,h-1,expr,0);return c;}
 function silhouette(L,col,t){const h=Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');c.ox=L.art?16:15;drawChar(x,L,c.ox,h-1,'normal',t);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,32,h);return c;}
 
 const TOMB=['.....KKKKKK.....','....KGGGGGGK....','....KGWGGGGK....','....KGGKKGGK....','....KGKGGKGK....','....KGGKKGGK....','....KGGGGGGK....','....KGGKKGGK....','....KGGGGGGK....','....KGGGGGgK....','....KGGGGGgK....','..KKKKKKKKKKKK..','..KGGGGGGGGGgK..','.KKKKKKKKKKKKKK.','.KgggggggggggggK','KKKKKKKKKKKKKKKK'];
@@ -1554,7 +1559,7 @@ function step(dt){
   if(!slp){p.poop=Math.min(4,Math.floor((100-p.g.cln)/25));}
   for(const k in p.g)p.g[k]=clamp(p.g[k],0,100);
   if(p.g.hun<=0||p.g.cln<=0)p.emptyHours+=h;
-  if(!slp)roomTick(p,h);
+  if(!slp){roomTick(p,h);attrTrack(p,h);}
   const L=lines();
   if(L){
     if(p.dying){if(!slp&&!p.nightPause)p.neglect+=dt;
@@ -1616,7 +1621,7 @@ function toyTick(p){
   p.play={id,t:p.t};p.cnt.play=(p.cnt.play||0)+1;
 }
 // ---------- ⑦：界隈度とティアアイテム ----------
-function sceneProb(p){const id=p.form.shin;if(!SCENE.some(s=>s.id===id))return SCENE_BY[id]?1:0;return probScene(p,tierPlaced()).find(o=>o.x.id===id)?.p||0;}
+function sceneProb(p){const id=p.form.shin;if(!SCENE.some(s=>s.id===id))return SCENE_BY[id]?1:0;return probScene(p,bloodBonus(p)).find(o=>o.x.id===id)?.p||0;}
 function sceneTick(p,dt){
   if(p.t>=(p.sceneCheck||0)){p.sceneCheck=p.t+30*MIN;p.sceneP=sceneProb(p);}
   if(p.found||!p.form.shin)return;
@@ -1664,7 +1669,7 @@ function candidatesFor(to,p=pet){const F=engFeatures(p);
   if(to==='child')return{list:CHILD.map(x=>({x,p:.5})),key:x=>'child:'+x.id};
   if(to==='high'){const r=TEEN_RARE.find(x=>x.cond(F,p));return{forced:r,list:probTeen(p),key:x=>'teen:'+x.id};}
   if(to==='kai')return{list:probYouth(p),key:x=>'youth:'+x.id};
-  if(to==='shin'){const r=SCENE_RARE.find(x=>x.cond(F,p));return{forced:r,list:probScene(p,tierPlaced()),key:x=>'scene:'+x.id};}
+  if(to==='shin'){const r=SCENE_RARE.find(x=>x.cond(F,p));return{forced:r,list:probScene(p,bloodBonus(p)),key:x=>'scene:'+x.id};}
   return{list:null};}
 function omenText(){const p=pet;if(!p||!p.alive||p.kind==='yapi')return null;const prog=(p.t-p.stageStart)/STAGE[p.stage].dur;if(prog<.75)return null;const to=NEXT[p.stage];if(!to||to==='baby'||to==='child')return null;
   if(to==='elder')return OMEN.elder;const c=candidatesFor(to);if(c.forced)return'ただならぬ気配がする…';const [a,b]=c.list;
@@ -1675,8 +1680,8 @@ function evolve(){
   syncMon();const p=pet,from=p.stage;if(from==='elder'){die('old');return;}
   const to=NEXT[from];const before=deep(lookOf(p));let name,rare=false;
   if(p.kind==='yapi')name=YAPI_STAGE[to];
-  else if(to==='elder')name=isGirl(p)?'おばあちゃん':'おじいちゃん';
-  else{const c=candidatesFor(to);const x=c.forced||lottery(c.list,rnd());c.list.filter(o=>o.p>=.12).forEach(o=>S.near[c.key(o.x)]=1);p.form[to]=x.id;name=formName(to,x);rare=!!(c.forced||x.rare);}
+  else if(to==='elder'){if(legendOK(p)){p.form.elder='legend';name='レジェンド'+sceneName(SCENE_BY[p.form.shin],isGirl(p));rare=true;register('legend:'+p.form.shin);badge('legend');}else name=isGirl(p)?'おばあちゃん':'おじいちゃん';}
+  else{const c=candidatesFor(to);const x=c.forced||lottery(c.list,rnd());c.list.filter(o=>o.p>=.12).forEach(o=>S.near[c.key(o.x)]=1);p.form[to]=x.id;name=formName(to,x);rare=!!(c.forced||x.rare);if(to==='shin'){p.attr=attrPick(p);if(p.attr){register('attr:'+p.attr);name=ATTR_BY[p.attr].pre+name;}}}
   p.stageStart+=STAGE[from].dur;p.stage=to;if(to==='baby'||to==='elder'){p.hungerEmpty=0;p.dirtEmpty=0;}
   if(['high','kai','shin'].includes(to))engDecay(p);
   if(to==='shin'&&p.kind!=='yapi'){p.sceneAcc=0;p.found=0;p.sceneCheck=0;const id=p.form.shin;S.sceneCount[id]=(S.sceneCount[id]||0)+1;if(S.sceneCount[id]>=3)badge('same3');badge('first_scene');}
@@ -1695,7 +1700,7 @@ function zkeyOf(st,f){return{baby:f.baby&&'baby:'+f.baby,infant:f.infant&&'infan
 function register(k){if(!k||S.zukan[k])return;S.zukan[k]={at:pet?pet.t:vnow(),gen:pet?pet.gen:0,name:pet?pet.name:''};}
 function titleOf(p){if(p.kind==='yapi')return'やぴ';
   const f=p.form||{},girl=f.child==='girl';const sc=SCENE_BY[f.shin],y=YOUTH_BY[f.kai],t=TEEN_BY[f.high];
-  if(sc)return sceneName(sc,girl);if(y)return y.name;if(t)return t.name;
+  if(sc)return f.elder==='legend'?'レジェンド'+sceneName(sc,girl):(ATTR_BY[p.attr]?.pre||'')+sceneName(sc,girl);if(y)return y.name;if(t)return t.name;
   if(f.child)return f.child==='boy'?'男の子':'女の子';if(f.infant)return INFANT.find(x=>x.id===f.infant)?.name||'';if(f.baby)return f.baby==='angel'?'天使赤ちゃん':'悪魔赤ちゃん';return'たまご';}
 function topGenres(p,n){return GENRE_IDS.filter(g=>(p.hm[g]||0)>0).sort((a,b)=>(p.hm[b]||0)-(p.hm[a]||0)).slice(0,n);}
 function die(kind){
@@ -1728,7 +1733,7 @@ const ACTIONS={
   clean:{f(){const p=pet;careBonus('clean');const had=p.poop;p.poop=0;p.g.cln=100;affGain(1);return had?'うんちを片付けた':'ぴかぴか';}},
   talk:{f(){const p=pet;careBonus('talk');p.g.mood+=100/3;affGain(AFFECTION_TALK);return atLeast('child')?['うれしそう','にこにこ','おしゃべりした'][Math.floor(Math.random()*3)]:['きゃっきゃ','ゆらゆら～','にこっ'][Math.floor(Math.random()*3)];}},
 };
-function doAction(id){pet.cool[id]=Date.now();const r=ACTIONS[id].f();for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);clearCareTimers(pet);syncMon();save();return r;}
+function doAction(id){pet.cool[id]=Date.now();pet.st=pet.st||{};pet.st['n_'+id]=(pet.st['n_'+id]||0)+1;const r=ACTIONS[id].f();for(const k in pet.g)pet.g[k]=clamp(pet.g[k],0,100);clearCareTimers(pet);syncMon();save();return r;}
 function aid(kind){const p=pet;if(!p.dying||p.aid.includes(kind))return null;let ok=Math.random()<.8;if(p.items.medicine>0){ok=true;p.items.medicine--;}p.lastAid=p.t;if(!ok)return false;
   p.aid.push(kind);p.neglect=Math.max(0,p.neglect-HOUR);
   if(p.aid.length>=3){p.dying=false;p.neglect=0;for(const k in p.g)p.g[k]=Math.max(p.g[k],45);clearCareTimers(p);p.recoverUntil=p.t+8*HOUR;p.kyushi=true;register('special:kyushi');badge('kyushi');ev('九死に一生を得た','good',p.t);}
@@ -1764,18 +1769,20 @@ const UPGRADES={furn:[{to:4,price:800},{to:5,price:2000}],wall:[{to:3,price:1000
 const UP_NAME={furn:'家具を置ける数',wall:'かべかざりの数',toy:'おもちゃ棚',center:'健康センターの枠'};
 function itemInfo(key){const [type,id,gr]=key.split(':');const grade=+gr||1;
   if(type==='toy'){const t=TOY[id];if(!t)return null;return{key,type,id,grade,name:t.name+(grade===2?'（いいやつ）':''),price:t.price*(grade===2?GOOD_MULT:1),desc:`${GENRE_NAME[t.g]}${t.sub?`（${SUB_NAME[t.sub]}）`:''}にハマる・${grade===2?'ずっと使える':'この代だけ'}`};}
-  if(type==='furn'){const f=FURN.find(x=>x.id===id);if(!f||f.gacha)return null;return{key,type,id,grade,name:f.name+(grade===2?'（いいやつ）':''),price:f.price*(grade===2?GOOD_MULT:1),desc:`${f.desc}・${grade===2?'ずっと使える・効果1.3倍':'この代だけ'}`};}
+  if(type==='furn'){const f=FURN.find(x=>x.id===id);if(!f||f.gacha)return null;return{key,type,id,grade,name:f.name+(grade===2?'（いいやつ）':''),price:f.price*(grade===2?(f.season?2:GOOD_MULT):1),desc:`${f.desc}・${grade===2?'ずっと使える・効果1.3倍':'この代だけ'}`};}
   if(type==='wall'||type==='floor'){const w=(type==='wall'?WALLS:FLOORS).find(x=>x.id===id);if(!w||w.gacha||w.free)return null;return{key,type,id,grade:2,name:w.name,price:w.price,desc:'見た目だけ・ずっと使える'};}
   if(type==='game'){const g=GAMES.find(x=>x.id===id);if(!g||g.free)return null;return{key,type,id,name:'ゲーム：'+g.name,price:g.price,desc:`${g.desc}・${g.earn}`};}
   if(type==='up'){const cur=S.slots[id]||0;const u=(UPGRADES[id]||[]).find(x=>x.to>cur);if(!u)return null;return{key,type,id,name:`${UP_NAME[id]}を増やす`,price:u.price,desc:`${cur} → ${u.to}`};}
+  if(type==='tool'){const t=TOOLS[id];if(!t)return null;return{key,type,id,name:t.name,price:t.price,desc:t.desc};}
+  if(type==='wear'){const w=WEAR_BY[id];if(!w)return null;return{key,type,id,name:w.name,price:w.price,desc:'きせかえ・ずっと使える'};}
   if(type==='care'){const it=SHOP.find(x=>x.id===id);if(!it)return null;return{key,type,id,name:it.name,price:it.price,desc:it.desc};}
   return null;}
-function owns(key){const [type,id,gr]=key.split(':');const grade=+gr||1;
+function owns(key){const [type,id,gr]=key.split(':');const grade=+gr||1;if(type==='tool')return!!S.tools?.[id];if(type==='wear')return!!S.wear?.[id];
   if(type==='toy')return(S.room.toyOwned[id]||0)>=grade;if(type==='furn')return(S.room.owned[id]||0)>=grade;if(type==='wall'||type==='floor')return!!S.room.owned[id];if(type==='game')return!!S.games[id];if(type==='up')return!itemInfo(key);return false;}
 function seededPick(arr,n,seed){const a=[...arr];let s=seed>>>0||1;const r=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff;};for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a.slice(0,n);}
 function stockPool(night){const out=[];
   for(const t of TOYS)if(!t.gacha&&!!t.night===!!night){out.push('toy:'+t.id+':1');out.push('toy:'+t.id+':2');}
-  for(const f of FURN)if(!f.gacha&&!!f.night===!!night){out.push('furn:'+f.id+':1');out.push('furn:'+f.id+':2');}
+  for(const f of FURN)if(!f.gacha&&!f.season&&!!f.night===!!night){out.push('furn:'+f.id+':1');out.push('furn:'+f.id+':2');}
   if(!night){for(const w of WALLS)if(!w.gacha&&!w.free)out.push('wall:'+w.id);for(const f of FLOORS)if(!f.gacha&&!f.free)out.push('floor:'+f.id);}
   return out;}
 function inNightMarket(v=vnow()){const h=hourOf(v);return h>=22||h<4;}
@@ -1792,7 +1799,9 @@ function buyItem(key,discount=1){const info=itemInfo(key);if(!info)return'もう
   else if(info.type==='wall'||info.type==='floor'){S.room.owned[info.id]=1;S.room[info.type]=info.id;}
   else if(info.type==='game')S.games[info.id]=1;
   else if(info.type==='up'){S.slots[info.id]=UPGRADES[info.id].find(x=>x.to>(S.slots[info.id]||0)).to;}
-  if(S.wish?.key===key)S.wish=null;save();return null;}
+  else if(info.type==='tool'){S.tools=S.tools||{};S.tools[info.id]=1;camCache.at=0;}
+  else if(info.type==='wear'){S.wear=S.wear||{};S.wear[info.id]=1;S.wearOn=info.id;}
+  if(S.wish?.key===key)S.wish=null;checkSets();save();return null;}
 
 // ---------- 健康センター ----------
 function shiftPet(p,off){const sh=(o,k)=>{if(o&&Number.isFinite(o[k])&&o[k]>0)o[k]+=off;};
@@ -2124,7 +2133,7 @@ function drawEvo(t){const e=evo,k=(t-e.t0)+e.cheer,before=e.r.before,after=e.r.a
 function startEvo(r){evo={r,t0:performance.now(),cheer:0};say(r.type==='hatch'?'…ぴき…ぴき…':'…！？',2400);
   setTimeout(()=>{if(evo&&evo.r===r&&r.type!=='hatch')say('からだが光りだした…！',2600);},2600);
   setTimeout(()=>{if(evo&&evo.r===r)say(r.type==='hatch'?'うまれそう！':'何になるんだろう…',2600);},r.type==='hatch'?3200:7800);lastDockSig='';}
-function evoCard(r){const yapi=pet&&pet.kind==='yapi';
+function evoCard(r){const yapi=pet&&pet.kind==='yapi';try{snap(`${pet?.name||''}・${r.name}になった`,true);}catch(e){}
   const body=el('div',{},el('div',{cls:'reveal'},el('div',{cls:'from'},r.type==='hatch'?'たまごがわれた！':yapi?'大きくなった！':`${STAGE[r.to].name}に進化した！`),bigCanvas(r.after,'happy',128),
     r.rare?el('div',{cls:'rarebadge'},'★ レア ★'):null,el('div',{cls:'big'},r.name),
     r.coins?el('div',{},el('span',{cls:'reward'},`お祝い +${r.coins} コイン`)):null,el('p',{cls:'muted'},hintFor(r.to))),el('button',{cls:'pbtn',on:{click:()=>closeModal()}},'つづける'));
@@ -2217,6 +2226,7 @@ function buildStatic(){
   $('#memo-open').addEventListener('click',showFeedback);
   installGameTouchGuards();
   const mt=$('#meters');for(const k in GAUGES)mt.append(el('div',{cls:'meter',id:'m_'+k},el('div',{cls:'lab'},iconEl(k),GAUGES[k]),el('div',{cls:'carepips'},...[0,1,2].map(()=>el('span',{},({hun:'🍙',cln:'✨',mood:'♥'})[k])))));
+  $('#snapbtn').addEventListener('click',()=>{snd('tap');takeSnap();});
   const nav=$('#nav');[['zukan','star','ずかん'],['status','stat','ようす'],['mail','log','ゆうびん'],['center','pill','センター'],['settings','gear','せってい']].forEach(([id,ic,lab])=>nav.append(el('button',{on:{click:()=>{snd('tap');openScreen(id)}}},iconEl(ic),el('span',{},lab),el('span',{cls:'dot',id:'dot_'+id}))));
   cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const sc=Math.min(r.width/W,r.height/H);const ox=(r.width-W*sc)/2,oy=(r.height-H*sc)/2;onSceneTap((e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc);});
   document.addEventListener('pointerdown',e=>{const b=e.target.closest('.btn,.pbtn');if(!b)return;const r=b.getBoundingClientRect();const s=el('span',{cls:'rip'});s.style.left=(e.clientX-r.left)+'px';s.style.top=(e.clientY-r.top)+'px';b.append(s);setTimeout(()=>s.remove(),500);},true);}
@@ -2287,6 +2297,7 @@ function update(){
   const life=$('#life'),warn=$('#warn');warn.className='warn';
   if(p&&p.alive){const sd=STAGE[p.stage].dur,e2=v-p.stageStart;const nx=NEXT[p.stage];
     life.innerHTML=`<div class="row"><span>${p.stage==='egg'?'うまれるまで':nx?'つぎの段階まで':'最期のときまで'}</span><span>${evo?'進化中…':fmtDur(sd-e2)}</span></div><div class="bar"><i style="width:${clamp(e2/sd*100,0,100)}%"></i></div><div class="row muted"><span>${evo?'？？？':titleOf(p)}</span><span>生まれて${fmtDur(v-p.born)}</span></div>`;
+    {const cl=p.stage!=='egg'&&!evo?camLine():'';if(cl)life.insertAdjacentHTML('beforeend',`<div class="row cam"><span>${cl}</span></div>`);}
     if(p.dying){warn.className='warn show';warn.textContent=p.dyingGauge==='cln'?'病気になった！ 治療してあげよう':'瀕死！ 応急処置してあげよう';}
     else if(p.sleeping){warn.className='warn show calm';warn.innerHTML=`おやすみ中<br>${String(Math.floor(S.settings.wake/60)).padStart(2,'0')}:${String(S.settings.wake%60).padStart(2,'0')}に起きる`;}
     else if(p.g.hun<=0||p.g.cln<=0){warn.className='warn show calm';warn.textContent=p.g.hun<=0?'おなかぺこぺこ':'そうじしてほしい';}
@@ -2319,14 +2330,14 @@ function openScreen(id){({zukan:showZukan,graves:showGraves,log:showLog,settings
 
 function askName(){const hasY=(S.eggs.yapi||0)>0;let kind='normal';const hue=(Math.random()*360)|0;
   const inp=el('input',{type:'text',maxlength:'10',value:NAMES[Math.floor(Math.random()*NAMES.length)]});const eggs=el('div',{cls:'eggpick'});
-  const mk=(k,label,sub)=>{const c=charCanvas({type:'egg',hue,yapi:k==='yapi'});c.style.width='64px';c.style.height='60px';const b=el('button',{cls:'eggopt'+(k==='normal'?' on':'')},c,el('b',{},label),el('small',{},sub));
+  const mk=(k,label,sub,h=hue)=>{const c=charCanvas({type:'egg',hue:h,yapi:k==='yapi'});c.style.width='64px';c.style.height='60px';const b=el('button',{cls:'eggopt'+(k==='normal'?' on':'')},c,el('b',{},label),el('small',{},sub));
     b.addEventListener('click',()=>{kind=k;eggs.querySelectorAll('.eggopt').forEach(x=>x.classList.remove('on'));b.classList.add('on');inp.value=k==='yapi'?'やぴ':NAMES[Math.floor(Math.random()*NAMES.length)];inp.disabled=k==='yapi';snd('tap');});return b;};
-  eggs.append(mk('normal','ふつうのたまご','育て方で分岐する'));if(hasY)eggs.append(mk('yapi',`やぴの卵 ×${S.eggs.yapi}`,'やぴが育つ'));
+  eggs.append(mk('normal','ふつうのたまご','育て方で分岐する'));(S.eggs.special||[]).forEach(e=>eggs.append(mk('sp:'+e.id,eggLabel(e.scene),`${e.parents[0]}×${e.parents[1]}の子`,e.hue)));if(hasY)eggs.append(mk('yapi',`やぴの卵 ×${S.eggs.yapi}`,'やぴが育つ'));
   modal('たまごの名前',el('div',{},eggs,el('p',{},`${S.lineage.gen+1}代目のおまえっちが来る。名前をつけよう。`),
     el('p',{cls:'muted'},'うまれたら、ゆうびんに「おもちゃ箱」が届くよ。へやに置いたおもちゃで勝手に遊んで、ハマったもので進化が変わる。'),
     el('p',{cls:'muted'},'ゲージが空のまま放置すると瀕死に。就寝時間のあいだは放置の時計が止まる。'),
     inp,el('div',{style:'height:10px'}),
-    el('button',{cls:'pbtn',on:{click:()=>{const n=kind==='yapi'?'やぴ':(inp.value.trim()||'おまえっち');if(kind==='yapi')S.eggs.yapi--;closeModal(true);newPet(n,kind);prevLogLen=pet.log.length;prevPoop=0;snd('happy');flash();lastDockSig='';update();toast('「あたためる」を押していると早くうまれる');}}},'この名前にする')),{center:true});}
+    el('button',{cls:'pbtn',on:{click:()=>{const n=kind==='yapi'?'やぴ':(inp.value.trim()||'おまえっち');if(kind==='yapi')S.eggs.yapi--;closeModal(true);let sp=null;if(kind.startsWith('sp:')){const i=S.eggs.special.findIndex(e=>'sp:'+e.id===kind);sp=S.eggs.special.splice(i,1)[0];kind='normal';}newPet(n,kind);if(sp)applyBlood(pet,sp);prevLogLen=pet.log.length;prevPoop=0;snd('happy');flash();lastDockSig='';update();toast('「あたためる」を押していると早くうまれる');}}},'この名前にする')),{center:true});}
 
 // ---------- reveals / events ----------
 function processReveals(){if(busy()||document.getElementById('title')&&!document.getElementById('title').classList.contains('hide'))return;
@@ -2387,11 +2398,13 @@ function allZ(){const z=[];
   DEATH_STAGES.forEach(s=>[...Object.keys(GAUGES),...(S.zukan[`death:${s}:eng`]?['eng']:[])].forEach(g=>z.push({key:`death:${s}:${g}`,tab:'death',name:CAUSE[g][s],group:STAGE[s].name})));
   z.push({key:'special:kyushi',tab:'death',name:'九死に一生',group:'とくべつ'});z.push({key:'special:yapiegg',tab:'death',name:'やぴの卵を引いた',group:'とくべつ',secret:1});
   VISITORS.forEach(v=>z.push({key:'visit:'+v.id,tab:'visit',name:v.name,group:'来訪者',look:v.id==='cat'?null:visitorLook(v.id),hint:'ヒント：'+v.desc}));
+  ATTRS.forEach(a=>z.push({key:'attr:'+a.id,tab:'attr',name:a.name,hint:'ヒント：'+a.hint+'（界隈期に入るときに決まる）'}));
+  [...SCENE,...SCENE_RARE].forEach(x=>{const sys=SYS.find(s=>s.id===x.sys);const nm=x.name||`${x.m}／${x.f}`;z.push({key:'legend:'+x.id,tab:'legend',name:'レジェンド'+nm,group:sys?sys.name:'レア',scene:null,look:lookOf({stage:'elder',form:{child:x.f&&!x.m?'girl':'boy',high:'mypace',kai:'subcul',shin:x.id,elder:'legend'}}),hint:'ヒント：この界隈の血をひく卵から育てて、銀以上の形見を持ったまま老年期へ',rare:true});});
   return z;}
-const ZTABS=[['chara','キャラ'],['teen','思春期'],['youth','青年期'],['scene','界隈'],['end','最期'],['death','死因'],['visit','来訪'],['serif','セリフ'],['badge','実績']];
+const ZTABS=[['chara','キャラ'],['teen','思春期'],['youth','青年期'],['scene','界隈'],['attr','属性'],['legend','伝説'],['end','最期'],['death','死因'],['visit','来訪'],['serif','セリフ'],['badge','実績']];
 function showZukan(){const body=el('div',{});modal('ずかん',body);renderZukan(body);}
 function renderZukan(body){body.innerHTML='';const all=allZ();const main=all.filter(z=>!['visit'].includes(z.tab));const n=main.filter(z=>S.zukan[z.key]).length,tot=main.length;
-  body.append(el('div',{cls:'progress'},el('span',{},`${n} / ${tot}`),el('div',{cls:'bar'},el('i',{style:`width:${n/tot*100}%`})),el('button',{cls:'pbtn sub',style:'width:auto;padding:4px 8px;font-size:12px',on:{click:()=>showGraves()}},'おはか')));
+  body.append(el('div',{cls:'progress'},el('span',{},`${n} / ${tot}`),el('div',{cls:'bar'},el('i',{style:`width:${n/tot*100}%`})),el('button',{cls:'pbtn sub',style:'width:auto;padding:4px 8px;font-size:12px',on:{click:()=>showGraves()}},'おはか'),el('button',{cls:'pbtn sub',style:'width:auto;padding:4px 8px;font-size:12px;margin-left:4px',on:{click:()=>showAlbum()}},'アルバム')));
   const serifTot=Object.values(SERIF).reduce((a,l)=>a+l.length,0);
   const tabs=el('div',{cls:'tabs'});ZTABS.forEach(([k,l])=>{let lab;if(k==='serif')lab=`${l} ${Object.keys(S.serif).length}/${serifTot}`;else if(k==='badge')lab=`${l} ${Object.keys(S.badges).length}/${BADGES_DEF.length}`;else{const items=all.filter(z=>z.tab===k);lab=`${l} ${items.filter(z=>S.zukan[z.key]).length}/${items.length}`;}
     tabs.append(el('button',{cls:zTab===k?'on':'',on:{click:()=>{zTab=k;renderZukan(body);}}},lab));});
@@ -2469,7 +2482,7 @@ function showRenameTicket(it){
   confirm.addEventListener('click',()=>{confirm.disabled=true;const error=renamePet(inp.value,p);if(error){toast(error);validate();return;}snd('coin');update();showShop();toast('名前を変更したよ！');});
   modal('名前変更券',el('div',{},el('p',{},`今の名前：${p.name}`),el('p',{cls:'muted'},'新しい名前を入力してね。確定するまでコインは消費されないよ。'),inp,el('div',{style:'height:10px'}),confirm,cancel),{center:true});
 }
-function itemIcon(info){if(info.type==='toy')return toyCanvas(info.id);if(info.type==='furn')return furnCanvas(FURN.find(x=>x.id===info.id));if(info.type==='wall')return swatchCanvas(WALLS.find(x=>x.id===info.id));if(info.type==='floor')return swatchCanvas(FLOORS.find(x=>x.id===info.id));return iconCanvas(info.type==='game'?'play':info.type==='up'?'gear':'shop');}
+function itemIcon(info){if(info.type==='wear')return wearCanvas(info.id);if(info.type==='tool')return iconCanvas('stat');if(info.type==='toy')return toyCanvas(info.id);if(info.type==='furn')return furnCanvas(FURN.find(x=>x.id===info.id));if(info.type==='wall')return swatchCanvas(WALLS.find(x=>x.id===info.id));if(info.type==='floor')return swatchCanvas(FLOORS.find(x=>x.id===info.id));return iconCanvas(info.type==='game'?'play':info.type==='up'?'gear':'shop');}
 function itemRow(list,key,rerender,{discount=1,note=''}={}){const info=itemInfo(key);if(!info)return;const has=owns(key);const price=Math.round(info.price*discount);
   const b=el('button',{},has?'購入済み':`${price}`);if(has||coinsNow()<price)b.disabled=true;
   b.addEventListener('click',()=>{const e=buyItem(key,discount);if(e){toast(e);return;}snd('coin');toast(`${info.name}を買った`+(info.type==='toy'||info.type==='furn'?'（へやに置いたよ）':''));rerender();update();});
@@ -2477,7 +2490,7 @@ function itemRow(list,key,rerender,{discount=1,note=''}={}){const info=itemInfo(
 function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stage!=='egg';const rr=()=>renderShop(body);
   body.append(el('div',{cls:'progress'},el('span',{},'もちコイン'),el('span',{cls:'reward'},`${coinsNow()} コイン`)));
   const night=inNightMarket();
-  const tabs=el('div',{cls:'tabs'});[['today','きょうの品'],['night',night?'夜市 ●':'夜市'],['care','おせわ'],['games','ゲーム'],['up','拡張'],['gacha','ガチャ'],['inv','もちもの']].forEach(([k,l])=>tabs.append(el('button',{cls:shopTab===k?'on':'',on:{click:()=>{shopTab=k;rr();}}},l)));body.append(tabs);
+  const tabs=el('div',{cls:'tabs'});[['today','きょうの品'],['night',night?'夜市 ●':'夜市'],['care','おせわ'],['games','ゲーム'],['up','拡張'],['season','季節'],['wear','きせかえ'],['gacha','ガチャ'],['inv','もちもの']].forEach(([k,l])=>tabs.append(el('button',{cls:shopTab===k?'on':'',on:{click:()=>{shopTab=k;rr();}}},l)));body.append(tabs);
   const list=el('div',{cls:'list'});body.append(list);
   if(shopTab==='today'){
     list.append(el('p',{cls:'muted'},'品ぞろえは毎朝かわる。買い逃しても、そのうちまた並ぶよ。「いいやつ」は代をこえてずっと使える。'));
@@ -2491,6 +2504,9 @@ function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stag
   if(shopTab==='games'){list.append(el('p',{cls:'muted'},'ミニゲームはコインを稼ぐためのもの。進化には影響しない。買ったゲームはずっと遊べる。'));
     GAMES.filter(g=>!g.free).forEach(g=>itemRow(list,'game:'+g.id,rr,{note:`${STAGE[g.min].name}から`}));}
   if(shopTab==='up'){const keys=Object.keys(UPGRADES).map(k=>'up:'+k).filter(k=>itemInfo(k));if(!keys.length)list.append(el('p',{cls:'muted'},'もう全部広げた！'));keys.forEach(k=>itemRow(list,k,rr));}
+  if(shopTab==='up')Object.keys(TOOLS).forEach(k=>itemRow(list,'tool:'+k,rr));
+  if(shopTab==='season'){const m=monthNow();list.append(el('p',{cls:'muted'},`${m}月の季節限定。その季節だけ並ぶ。買えばずっと使える。`));const its=SEASON_FURN.filter(f=>inSeason(f));its.forEach(f=>itemRow(list,'furn:'+f.id+':2',rr,{note:'季節限定'}));WEAR.filter(w=>w.season&&inSeason(w)).forEach(w=>itemRow(list,'wear:'+w.id,rr,{note:'季節限定'}));if(!its.length)list.append(el('p',{cls:'muted'},'今月の品はない'));}
+  if(shopTab==='wear'){list.append(el('p',{cls:'muted'},'思春期から、ひとつ付けられる。へやの「きせかえ」で付けはずしできる。見た目だけ。'));WEAR.filter(w=>!w.season).forEach(w=>itemRow(list,'wear:'+w.id,rr));}
   if(shopTab==='gacha')renderGacha(list);
   if(shopTab==='inv'){const keys=Object.keys(S.inv).filter(k=>S.inv[k]>0);if(!keys.length&&!S.eggs.yapi)list.append(el('p',{cls:'muted'},'まだ何も持っていない。ガチャで手に入る。'));
     keys.forEach(id=>{const f=FOODS.find(x=>x.id===id);if(!f)return;const b=el('button',{},'使う');if(!alive)b.disabled=true;b.addEventListener('click',()=>{const e=useFood(id);if(e){toast(e);return;}snd('eat');startAct('feed',1900);burst('heart',petX,FEET-18,6);toast(`${f.name}を使った`);if(id==='elixir')recovered();rr();update();});
@@ -2525,9 +2541,10 @@ function renderGacha(list){const gc=el('canvas',{cls:'gachacv'});gc.width=64;gc.
 // ---------- へや：置く／しまう ----------
 function showRoom(){const body=el('div',{});modal('へや',body);renderRoom(body);}
 function renderRoom(body){body.innerHTML='';const rr=()=>renderRoom(body);
-  const tabs=el('div',{cls:'tabs'});[['toy','おもちゃ'],['floor','家具'],['wall','かべかざり'],['wallp','壁紙'],['floorp','床']].forEach(([k,l])=>tabs.append(el('button',{cls:roomTab===k?'on':'',on:{click:()=>{roomTab=k;rr();}}},l)));body.append(tabs);
+  const tabs=el('div',{cls:'tabs'});[['toy','おもちゃ'],['floor','家具'],['wall','かべかざり'],['wallp','壁紙'],['floorp','床'],['wear','きせかえ'],['set','セット']].forEach(([k,l])=>tabs.append(el('button',{cls:roomTab===k?'on':'',on:{click:()=>{roomTab=k;rr();}}},l)));body.append(tabs);
   const list=el('div',{cls:'list'});body.append(list);
-  const row=(ic,name,desc,placed,onToggle,cls='')=>{const b=el('button',{cls:placed?'on':''},placed?'しまう':'置く');b.addEventListener('click',()=>{onToggle(!placed);save();rr();update();});ic.className='ic';list.append(el('div',{cls:'item '+cls},ic,el('div',{cls:'tx'},el('b',{},name),el('small',{},desc)),el('div',{cls:'go'},b)));};
+  if(roomTab==='wear'||roomTab==='set'){renderRoomExtra(list,rr);return;}
+  const row=(ic,name,desc,placed,onToggle,cls='')=>{const b=el('button',{cls:placed?'on':''},placed?'しまう':'置く');b.addEventListener('click',()=>{onToggle(!placed);checkSets();save();rr();update();});ic.className='ic';list.append(el('div',{cls:'item '+cls},ic,el('div',{cls:'tx'},el('b',{},name),el('small',{},desc)),el('div',{cls:'go'},b)));};
   if(roomTab==='toy'){const lim=slotLimit('toy');list.append(el('p',{cls:'muted'},`置いたおもちゃで、${pet?.name||'おまえっち'}が勝手に遊ぶ。遊んだものにハマっていく。置ける数 ${placedToys().length}/${lim}`));
     const ids=[...Object.keys(S.room.toyOwned),...Object.keys(S.tiers).map(k=>'tier:'+k)];if(!ids.length)list.append(el('p',{cls:'muted'},'まだおもちゃがない。ゆうびんのおもちゃ箱や、かいもので手に入る。'));
     ids.forEach(id=>{const tier=id.startsWith('tier:');const t=TOY[id];const desc=tier?`形見。置くと${(()=>{const sc=SCENE_BY[id.slice(5)];return sc?sceneName(sc,isGirl(pet)):''})()}になりやすい・ずっと使える`:`${GENRE_NAME[t.g]}${t.sub?`（${SUB_NAME[t.sub]}）`:''}にハマる・${S.room.toyOwned[id]===2?'いいやつ（ずっと）':'ふつう（この代だけ）'}`;
@@ -2538,15 +2555,16 @@ function renderRoom(body){body.innerHTML='';const rr=()=>renderRoom(body);
     own.forEach(f=>row(furnCanvas(f),f.name+(S.room.owned[f.id]===2?'（いいやつ）':''),`${f.desc}・${S.room.owned[f.id]===2?'ずっと':'この代だけ'}`,S.room.placed.includes(f.id),on=>{
       if(on){if(!f.flat&&!f.pet&&cnt()>=lim){toast(`${kind==='floor'?'家具':'かべかざり'}は${lim}つまで。何かしまってね`);return;}S.room.placed.push(f.id);dropAnim[f.id]=performance.now();snd('drop');if(f.pet)catX=W-10;}
       else S.room.placed=S.room.placed.filter(x=>x!==f.id);},S.room.owned[f.id]===2?'gch':''));}
-  if(roomTab==='wallp'||roomTab==='floorp'){const k=roomTab==='wallp'?'wall':'floor';const arr=k==='wall'?WALLS:FLOORS;arr.filter(w=>S.room.owned[w.id]).forEach(w=>{const ic=swatchCanvas(w);ic.className='ic';const on=S.room[k]===w.id;const b=el('button',{cls:on?'on':''},on?'使用中':'使う');b.addEventListener('click',()=>{S.room[k]=w.id;snd('drop');flash();save();rr();});list.append(el('div',{cls:'item'},ic,el('div',{cls:'tx'},el('b',{},w.name)),el('div',{cls:'go'},b)));});}}
+  if(roomTab==='wallp'||roomTab==='floorp'){const k=roomTab==='wallp'?'wall':'floor';const arr=k==='wall'?WALLS:FLOORS;arr.filter(w=>S.room.owned[w.id]).forEach(w=>{const ic=swatchCanvas(w);ic.className='ic';const on=S.room[k]===w.id;const b=el('button',{cls:on?'on':''},on?'使用中':'使う');b.addEventListener('click',()=>{S.room[k]=w.id;snd('drop');flash();checkSets();save();rr();});list.append(el('div',{cls:'item'},ic,el('div',{cls:'tx'},el('b',{},w.name)),el('div',{cls:'go'},b)));});}}
 
 // ---------- ゆうびん ----------
 function showMail(){const body=el('div',{});modal('ゆうびん',body);renderMail(body);}
 function renderMail(body){body.innerHTML='';if(!S.mail.length){body.append(el('p',{cls:'muted'},'まだ何も届いていない。'));return;}const list=el('div',{cls:'list'});body.append(list);
   S.mail.forEach(m=>{let go=null;
-    if(m.kind==='toybox'&&!m.done){go=el('button',{},'開ける');go.addEventListener('click',()=>openToybox(m,body));}
+    if(m.kind==='omiai'&&!m.done){if(m.day!==todayKey())m.done=true;else{go=el('button',{},'会う');go.addEventListener('click',()=>showOmiai(m));}}
+    else if(m.kind==='toybox'&&!m.done){go=el('button',{},'開ける');go.addEventListener('click',()=>openToybox(m,body));}
     else if(!m.done){go=el('button',{},'OK');go.addEventListener('click',()=>{m.done=true;save();renderMail(body);update();});}
-    const ic=m.kind==='tier'?toyCanvas('tier:'+m.scene):iconCanvas(m.kind==='toybox'?'gacha':'log');ic.className='ic';
+    const ic=m.kind==='tier'?toyCanvas('tier:'+m.scene):iconCanvas(m.kind==='toybox'?'gacha':m.kind==='omiai'?'mood':'log');ic.className='ic';
     list.append(el('div',{cls:'item'+(m.done?' off':'')},ic,el('div',{cls:'tx'},el('b',{},m.title),el('small',{},`${fmtDate(m.t)}・${m.body||''}`)),go?el('div',{cls:'go'},go):null));});}
 // おもちゃ箱：6つから1つ選べる（この代だけの「ふつう」）
 function openToybox(m,body){const seed=(pet?.rng||1)+m.t%100000;const cands=seededPick(TOYS.filter(t=>!t.gacha&&!t.night&&!S.room.toyOwned[t.id]),6,seed);
@@ -2558,6 +2576,7 @@ function openToybox(m,body){const seed=(pet?.rng||1)+m.t%100000;const cands=seed
 function showCenter(){const body=el('div',{});modal('健康センター',body);renderCenter(body);}
 function renderCenter(body){body.innerHTML='';const lim=slotLimit('center');const rr=()=>renderCenter(body);
   body.append(el('p',{cls:'muted'},`界隈期の子を${lim}匹まで預けられる。預けている間は時間が止まり、世話もいらない。手持ちが界隈期なら入れ替えられる。`));
+  if(breedable().length>=2){const done=S.ownBreedDay===todayKey();const b=el('button',{cls:'pbtn sub'},done?'手持ち同士のお見合い（今日はもうした）':'手持ち同士でお見合い');b.disabled=done;b.addEventListener('click',()=>showOwnBreed());body.append(b,el('div',{style:'height:6px'}));}
   if(canDeposit()){const b=el('button',{cls:'pbtn'},`${pet.name}を預ける（${S.center.length}/${lim}）`);if(S.center.length>=lim)b.disabled=true;b.addEventListener('click',()=>{const e=depositPet();if(e){toast(e);return;}snd('happy');toast('預けたよ');lastDockSig='';update();closeModal();});body.append(b,el('div',{style:'height:8px'}));}
   else if(pet&&pet.alive)body.append(el('p',{cls:'muted'},`${pet.name}は界隈期になったら預けられる。`));
   if(!S.center.length){body.append(el('p',{cls:'muted'},'まだ誰もいない。'));return;}
@@ -2612,7 +2631,7 @@ function forecastPush(cfg,track,realNow=Date.now()){
   if(!pet||!pet.alive)return [];
   const actualS=S,actualPet=pet,anchor=vnow(),startStage=pet.stage;
   const jobs=new Map(),horizon=48*HOUR;
-  const groups={hun:'care',cln:'care',mood:'care',pre_dying:'danger',dying:'danger',pre_death:'danger',death:'danger',hatch:'growth',omen:'growth',evolve:'growth',event:'events'};
+  const groups={hun:'care',cln:'care',mood:'care',pre_dying:'danger',dying:'danger',pre_death:'danger',death:'danger',hatch:'growth',omen:'growth',evolve:'growth',event:'events',visitor:'events'};
   function quietDue(due){
     if(!cfg.quiet)return due;
     const b=S.settings.bed,w=S.settings.wake;if(b===w)return due;
@@ -2644,6 +2663,7 @@ function forecastPush(cfg,track,realNow=Date.now()){
       const n=Object.keys(p.ev.fired||{}).filter(k=>k.startsWith(p.stage)&&/^\d+$/.test(k.slice(p.stage.length))).length;
       record('event',at,p.stage,n);
     }
+    if(!p.sleeping&&S.visitor&&!S.visitor.done)record('visitor',at,p.stage,S.visitor.id+(S.visits?.[S.visitor.id]||0));
     if(!p.dying&&p.kind!=='yapi'&&NEXT[p.stage]&&!['baby','child'].includes(NEXT[p.stage])&&at-p.stageStart>=STAGE[p.stage].dur*.75)record('omen',at);
   }
   try{
@@ -2658,11 +2678,11 @@ function forecastPush(cfg,track,realNow=Date.now()){
     }
     // A predicted death makes later, deferred low-priority reminders obsolete.
     const all=[...jobs.values()],death=all.find(j=>j.kind==='death');
-    const priority={death:0,pre_death:1,dying:2,pre_dying:3,hatch:4,evolve:5,event:7,omen:8,hun:9,cln:9,mood:9};
+    const priority={death:0,pre_death:1,dying:2,pre_dying:3,hatch:4,evolve:5,visitor:6,event:7,omen:8,hun:9,cln:9,mood:9};
     const counts={};
     return all.filter(j=>!death||j===death||j.due<death.due)
       .sort((a,b)=>a.due-b.due||priority[a.kind]-priority[b.kind])
-      .filter(j=>{counts[j.kind]=(counts[j.kind]||0)+1;return counts[j.kind]<= (['evolve','event'].includes(j.kind)?2:1);}).slice(0,16);
+      .filter(j=>{counts[j.kind]=(counts[j.kind]||0)+1;return counts[j.kind]<= (['evolve','event','visitor'].includes(j.kind)?2:1);}).slice(0,16);
   }finally{S=actualS;pet=actualPet;}
 }
 
@@ -2918,9 +2938,223 @@ function tick(){const now=Date.now(),rd=now-lastTick;lastTick=now;
   if(warming&&pet&&pet.alive&&pet.stage==='egg'&&pet.warm<WARM_MAX&&!document.hidden){const ex=Math.min(WARM_MAX-pet.warm,Math.max(0,Math.min(rd,1000))*2);pet.warm+=ex;pet.stageStart-=ex;}
   if(!noSave&&pet&&pet.alive)simulateTo(vnow());
   if(!document.hidden){S.lastSeenV=vnow();if(!noSave&&now-lastClaim>2000){lastClaim=now;claimTab();}}
-  processReveals();update();if(++saveTimer%8===0)save();}
+  processReveals();if(saveTimer%20===0)try{omiaiCheck();}catch(e){}update();if(++saveTimer%8===0)save();}
 function checkAway(){if(!pet||!S.awayFrom)return;const gap=vnow()-S.awayFrom;const evs=pet.log.filter(e=>e.t>S.awayFrom);S.awayFrom=null;if(gap>15*MIN&&evs.length)pendingAway={evs,gap};}
 function awayPump(){if(pendingAway&&!busy()&&!S.pendingReveals.length){const a=pendingAway;pendingAway=null;showAway(a.evs,a.gap);}}
+// ===================== 追加機能（2026-12-13）：属性・お見合い・伝説・見守りカメラ・アルバム・きせかえ・季節・セット =====================
+// ---------- 属性：育て方のクセ。界隈期に入るときに1つだけ決まる（当てはまらなければ無し） ----------
+const ATTRS=[
+  {id:'moraha',name:'モラハラ気質',pre:'モラハラ気質の',hint:'ワルで、見られたがり',s:(p,R)=>((p.tm.reb||0)+(p.tm.app||0))/50},
+  {id:'hysteric',name:'ヒステリック',pre:'ヒステリックな',hint:'機嫌が悪いままの時間が長い',s:(p,R)=>R.moodLow*3+((p.tm.reb||0)>0?.2:0)},
+  {id:'menhera',name:'メンヘラ',pre:'メンヘラの',hint:'さみしいままの時間が長い',s:(p,R)=>R.affLow*2.5},
+  {id:'kamatte',name:'かまってちゃん',pre:'かまってちゃんの',hint:'こえかけをたくさんされて育つ',s:(p,R)=>R.talk/12},
+  {id:'keppeki',name:'潔癖',pre:'潔癖な',hint:'いつもぴかぴかの部屋で育つ',s:(p,R)=>R.clnHi*1.3},
+  {id:'zubora',name:'ずぼら',pre:'ずぼらな',hint:'汚れた部屋のまま育つ',s:(p,R)=>R.clnLo*3},
+  {id:'kuishin',name:'食いしん坊',pre:'食いしん坊の',hint:'ごはんをたくさんもらって育つ',s:(p,R)=>R.feed/10},
+  {id:'yofukashi',name:'夜ふかし',pre:'夜ふかしの',hint:'夜型に育つ',s:(p,R)=>((p.nig??50)-50)/35},
+  {id:'rouhi',name:'浪費家',pre:'浪費家の',hint:'その子にたくさんお金を使う',s:(p,R)=>(p.spent||0)/2500},
+  {id:'dokechi',name:'ドケチ',pre:'ドケチな',hint:'たくさん稼ぐのに、ほとんど使わない',s:(p,R)=>(p.earned||0)>400&&(p.spent||0)<(p.earned||0)*.1?1.2:0},
+  {id:'happou',name:'八方美人',pre:'八方美人の',hint:'群れるのが好きなマジメ',s:(p,R)=>((p.tm.soc||0)-(p.tm.reb||0))/50},
+  {id:'ippiki',name:'一匹狼',pre:'一匹狼の',hint:'ひとりが好きなワル',s:(p,R)=>((p.tm.reb||0)-(p.tm.soc||0))/50},
+];
+const ATTR_BY=Object.fromEntries(ATTRS.map(a=>[a.id,a]));
+function attrTrack(p,h){if(!['infant','child','high','kai','shin','elder'].includes(p.stage))return;const s=p.st=p.st||{};s.h=(s.h||0)+h;
+  if(p.g.mood<30)s.moodLow=(s.moodLow||0)+h;if((p.affection??60)<30)s.affLow=(s.affLow||0)+h;if(p.g.cln>=80)s.clnHi=(s.clnHi||0)+h;if(p.g.cln<30)s.clnLo=(s.clnLo||0)+h;}
+function attrRates(p){const s=p.st||{},h=Math.max(1,s.h||0),d=Math.max(1,h/14);
+  return{moodLow:(s.moodLow||0)/h,affLow:(s.affLow||0)/h,clnHi:(s.clnHi||0)/h,clnLo:(s.clnLo||0)/h,talk:(s.n_talk||0)/d,feed:(s.n_feed||0)/d};}
+function attrPick(p){if(p.kind==='yapi'||(p.st?.h||0)<20)return null;const R=attrRates(p);let best=null,bv=1;for(const a of ATTRS){const v=+a.s(p,R)||0;if(v>=bv){bv=v;best=a;}}return best?best.id:null;}
+
+// ---------- お見合い・交配・血をひく卵・伝説の⑧ ----------
+const BREED_MAX=3,SP_EGG_MAX=6;
+const OMIAI_NAMES=['ぽん太','ちょこ','みるく','もなか','たろう','ゆず','あんこ','きなこ','ぴの','ふぶき','くるみ','めろん','さくら','こたろう','ぱせり','にぼし'];
+function breedable(){const out=[];if(pet&&pet.alive&&pet.stage==='shin'&&pet.kind!=='yapi'&&(pet.bred||0)<BREED_MAX)out.push({ref:'pet',p:pet});
+  (S.center||[]).forEach((c,i)=>{if(c.kind!=='yapi'&&(c.bred||0)<BREED_MAX&&c.form?.shin)out.push({ref:i,p:c});});return out;}
+function sceneHue(id){let h=7;for(const ch of id)h=(h*31+ch.charCodeAt(0))%360;return h;}
+function eggLabel(scene){const sc=SCENE_BY[scene];return`${sc?sceneName(sc,false):'ふしぎ'}の血をひく卵`;}
+// 1日1件、育てている界隈期の子（センターの子を含む）がいるときだけ、縁談が届く
+function omiaiCheck(){if(noSave||!S)return;const k=todayKey();if(S.omiai&&S.omiai.day===k)return;if(!breedable().length)return;
+  let s=k*13+7;const r=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff;};
+  const pool=SCENE;const sc=pool[Math.floor(r()*pool.length)];const girl=r()<.5;const name=OMIAI_NAMES[Math.floor(r()*OMIAI_NAMES.length)];
+  S.omiai={day:k,name,scene:sc.id,girl,done:false};addMail({kind:'omiai',day:k,title:'お見合い話が来た',body:`${name}（${sceneName(sc,girl)}）との縁談。今日中に返事をしよう`});save();}
+function partnerLook(o){return lookOf({stage:'shin',form:{child:o.girl?'girl':'boy',high:'mypace',kai:'subcul',shin:o.scene}});}
+function refPet(ref){return ref==='pet'?pet:S.center[ref];}
+function makeSpecialEgg(a,b){S.eggs.special=S.eggs.special||[];if(S.eggs.special.length>=SP_EGG_MAX)return null;
+  const scene=Math.random()<.5?a.scene:b.scene;const egg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),scene,parents:[a.name,b.name],t:vnow(),hue:sceneHue(scene)};
+  S.eggs.special.push(egg);register('special:breed');badge('breed');return egg;}
+function eggGot(egg){const c=charCanvas({type:'egg',hue:egg.hue});c.style.width='72px';c.style.height='68px';c.style.imageRendering='pixelated';
+  modal('卵を授かった',el('div',{},el('div',{cls:'reveal'},c,el('div',{cls:'big',style:'font-size:18px'},eggLabel(egg.scene)),el('div',{cls:'from'},`${egg.parents[0]} × ${egg.parents[1]}`)),
+    el('p',{cls:'muted'},`次にたまごを迎えるときに選べる。この界隈に少しなりやすく、銀以上の形見を持ってこの界隈で寿命を全うすると、伝説の姿になる。`),
+    el('button',{cls:'pbtn',on:{click:()=>closeModal()}},'たいせつにする')),{center:true});}
+function showOmiai(m){const o=S.omiai;if(!o||o.day!==m.day){m.done=true;save();toast('この縁談は期限切れ');return;}
+  const list=breedable();const body=el('div',{},el('div',{cls:'reveal'},bigCanvas(partnerLook(o),'happy',84),el('div',{cls:'big',style:'font-size:18px'},o.name),el('div',{cls:'from'},sceneName(SCENE_BY[o.scene],o.girl))),
+    el('div',{cls:'say'},`「${o.name}です。よろしくお願いします」`));
+  if((S.eggs.special||[]).length>=SP_EGG_MAX)body.append(el('p',{cls:'muted'},'血をひく卵がいっぱい（6個まで）。たまごを迎えて使ってから返事しよう。'));
+  else if(!list.length)body.append(el('p',{cls:'muted'},'お見合いできる子がいない（界隈期の子で、交配は1匹3回まで）。'));
+  else{body.append(el('p',{style:'margin:8px 0 4px'},'だれと会わせる？'));const L=el('div',{cls:'list'});body.append(L);
+    list.forEach(({ref,p})=>{const cv=charCanvas(lookOf(p));cv.className='ic';const b=el('button',{},'会わせる');
+      b.addEventListener('click',()=>{const egg=makeSpecialEgg({name:p.name,scene:p.form.shin},{name:o.name,scene:o.scene});if(!egg){toast('卵がいっぱい');return;}
+        p.bred=(p.bred||0)+1;o.done=true;m.done=true;ev(`${o.name}とお見合いして、卵を授かった`,'big',p===pet?pet.t:undefined);snd('win');save();update();closeModal(true);eggGot(egg);});
+      L.append(el('div',{cls:'item'},cv,el('div',{cls:'tx'},el('b',{},p.name),el('small',{},`${titleOf(p)}・交配 ${p.bred||0}/${BREED_MAX}${ref==='pet'?'・手持ち':'・センター'}`)),el('div',{cls:'go'},b)));});}
+  body.append(el('div',{style:'height:8px'}),el('button',{cls:'pbtn sub',on:{click:()=>{m.done=true;o.done=true;save();update();closeModal();toast('丁重にお断りした');}}},'お断りする'));
+  modal('お見合い',body,{center:true});}
+// 手持ち同士（センターの子と手持ちの界隈期の子）のお見合い。1日1回
+function showOwnBreed(){const list=breedable();const pick=[];const body=el('div',{});
+  const go=el('button',{cls:'pbtn'},'この2匹でお見合い');go.disabled=true;
+  const L=el('div',{cls:'list'});list.forEach((o,i)=>{const cv=charCanvas(lookOf(o.p));cv.className='ic';const b=el('button',{},'えらぶ');
+    b.addEventListener('click',()=>{const j=pick.indexOf(i);if(j>=0){pick.splice(j,1);b.classList.remove('on');b.textContent='えらぶ';}else if(pick.length<2){pick.push(i);b.classList.add('on');b.textContent='えらんだ';}go.disabled=pick.length!==2;});
+    L.append(el('div',{cls:'item'},cv,el('div',{cls:'tx'},el('b',{},o.p.name),el('small',{},`${titleOf(o.p)}・交配 ${o.p.bred||0}/${BREED_MAX}`)),el('div',{cls:'go'},b)));});
+  go.addEventListener('click',()=>{const [a,b]=pick.map(i=>list[i].p);const egg=makeSpecialEgg({name:a.name,scene:a.form.shin},{name:b.name,scene:b.form.shin});if(!egg){toast('卵がいっぱい（6個まで）');return;}
+    a.bred=(a.bred||0)+1;b.bred=(b.bred||0)+1;S.ownBreedDay=todayKey();snd('win');save();update();closeModal(true);eggGot(egg);});
+  body.append(el('p',{cls:'muted'},'界隈期の子を2匹えらぶ。卵は、どちらかの界隈の血をひく（1日1回・1匹3回まで）。'),L,el('div',{style:'height:8px'}),go);
+  modal('手持ち同士でお見合い',body,{center:true});}
+// 伝説の⑧：血をひく卵の子が、その界隈で銀以上の形見を持って老年期へ
+function legendOK(p){const id=p.form?.shin;return!!(p.blood&&id&&p.blood.scene===id&&Math.max(p.found||0,S.tiers[id]||0)>=2);}
+function drawLegendFx(ctx,cx,by,top,t){const x0=Math.round(cx)-16,y0=Math.round(by)-32+top;
+  drawMap(ctx,['..K.K.K..','.KYKYKYK.','KYYYYYYYK','KyyyyyyyK','.KKKKKKK.'],x0+11,y0-4,PAL);
+  const k=Math.floor(t/220)%4;[[2,6],[29,10],[4,22],[27,24]].forEach(([dx,dy],i)=>{if((i+k)%2)px(ctx,x0+dx,Math.round(by)-32+dy,'#ffd45e');});}
+
+// ---------- 見守りカメラ：この先の瀕死・病気を前もって知らせる ----------
+const TOOLS={cam:{name:'見守りカメラ',price:800,desc:'このままだと何時間後に瀕死・病気になりそうかを、メイン画面に出す。ずっと使える'}};
+let camCache={at:0,pid:null,v:null};
+function camForecast(){if(!S.tools?.cam||!pet||!pet.alive||pet.stage==='egg'||pet.dying||noSave)return null;const now=Date.now();
+  if(now-camCache.at<60000&&camCache.pid===pet.born)return camCache.v;
+  const aS=S,aP=pet,anchor=vnow(),end=anchor+12*HOUR;let v={kind:'ok'};
+  try{S=deep(aS);pet=S.pet=deep(aP);let n=0;while(pet.alive&&pet.t<end&&n++<1500){const dt=nextRealStep(pet.t,end);step(dt);pet.t+=dt;syncMon();
+      if(pet.dying||!pet.alive){v={kind:!pet.alive?'death':pet.dyingGauge==='cln'?'ill':'dying',at:pet.t-anchor};break;}}}
+  catch(e){v=null;}finally{S=aS;pet=aP;}
+  camCache={at:now,pid:pet.born,v};return v;}
+function camLine(){const v=camForecast();if(!v)return'';if(v.kind==='ok')return'見守りカメラ：12時間は大丈夫そう';
+  const w={dying:'瀕死',ill:'病気',death:'危ない状態'}[v.kind];return`見守りカメラ：このままだと約${fmtDur(Math.max(MIN,v.at))}後に${w}になりそう`;}
+
+// ---------- アルバム：へやの画面を撮って残す（セーブとは別に保存） ----------
+const ALBUM_KEY='omaecchi.album.v1',ALBUM_MAX=60;
+function albumLoad(){try{return JSON.parse(localStorage.getItem(ALBUM_KEY))||[];}catch{return[];}}
+function albumSave(a){try{localStorage.setItem(ALBUM_KEY,JSON.stringify(a));return true;}catch{return false;}}
+function snap(cap,auto){if(noSave||!cv)return false;const a=albumLoad();a.unshift({t:vnow(),img:cv.toDataURL('image/png'),cap,auto:!!auto});
+  while(a.length>ALBUM_MAX){const i=a.map(x=>x.auto).lastIndexOf(true);a.splice(i>=0?i:a.length-1,1);}
+  if(!albumSave(a)){if(!auto)toast('アルバムを保存できなかった（容量がいっぱいかも）');return false;}if(!auto)badge('snap');return true;}
+function takeSnap(){if(!pet){toast('まだ誰もいない');return;}const cap=`${pet.name}・${pet.alive?titleOf(pet):'おはか'}`;if(snap(cap)){flash('#ffffff');snd('tap');toast('アルバムに残した');}}
+function composeSnap(e){return new Promise(res=>{const im=new Image();im.onload=()=>{const Z=4,c=document.createElement('canvas');c.width=W*Z;c.height=H*Z+46;const x=c.getContext('2d');
+  x.fillStyle='#2b2135';x.fillRect(0,0,c.width,c.height);x.imageSmoothingEnabled=false;x.drawImage(im,0,0,W*Z,H*Z);x.fillStyle='#fff6e8';x.font='bold 15px sans-serif';x.textBaseline='middle';
+  x.fillText(e.cap||'',10,H*Z+16);x.fillStyle='#a8a2b4';x.font='12px sans-serif';x.fillText(`${fmtDate(e.t)}　おまえっち`,10,H*Z+34);res(c);};im.src=e.img;});}
+async function shareSnap(e){const c=await composeSnap(e);c.toBlob(async b=>{const f=new File([b],'omaecchi.png',{type:'image/png'});
+  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return;}}catch(err){if(err?.name==='AbortError')return;}
+  const a=el('a',{href:URL.createObjectURL(b),download:`omaecchi-${e.t}.png`});document.body.append(a);a.click();a.remove();},'image/png');}
+function showAlbum(){const body=el('div',{});modal('アルバム',body);renderAlbum(body);}
+function renderAlbum(body){body.innerHTML='';const a=albumLoad();
+  body.append(el('p',{cls:'muted'},`へやの画面の「撮る」で残せる。進化したときは自動で1枚撮るよ。${a.length}/${ALBUM_MAX}枚（いっぱいになると、自動で撮った古いものから消える）`));
+  if(!a.length){body.append(el('p',{cls:'muted'},'まだ写真がない。'));return;}
+  const g=el('div',{cls:'album'});a.forEach((e,i)=>{const im=el('img',{src:e.img,alt:e.cap});const cell=el('button',{cls:'shot'},im,el('small',{},e.cap));
+    cell.addEventListener('click',async()=>{const c=await composeSnap(e);c.style.width='100%';c.style.imageRendering='pixelated';
+      modal('写真',el('div',{},c,el('div',{style:'height:8px'}),el('div',{cls:'row2'},el('button',{cls:'pbtn',on:{click:()=>shareSnap(e)}},'共有・保存'),
+        el('button',{cls:'pbtn sub',on:{click:()=>{const b=albumLoad();b.splice(i,1);albumSave(b);showAlbum();}}},'消す')),el('div',{style:'height:6px'}),el('button',{cls:'pbtn sub',on:{click:()=>showAlbum()}},'もどる')),{center:true});});
+    g.append(cell);});body.append(g);}
+
+// ---------- きせかえ：思春期以降の子に1つ付けられる（見た目だけ） ----------
+const WPAL={K:'#2b2135',R:'#ff5a5a',r:'#c23a3a',P:'#ff9db8',W:'#ffffff',Y:'#ffd45e',y:'#d9a23a',U:'#7ab8ff',Z:'#1a1a22',N:'#6fe0c0',G:'#a8a2b4',V:'#a98bff',B:'#7a4a2a',O:'#ff9a3c'};
+// at: head=頭のてっぺん基準 / eyes=目の高さ（14行目）基準。x は32pxの絵の中の左端
+const WEAR=[
+  {id:'ribbon',name:'でかリボン',price:200,at:'head',x:18,y:-1,map:['KK.KK.','KRKRRK','KRRRRK','KRKKRK','.K..K.']},
+  {id:'catears',name:'ねこみみ',price:300,at:'head',x:8,y:-3,map:['.K..........K.','KPK........KPK','KPPK......KPPK','KKKK......KKKK']},
+  {id:'halo',name:'天使の輪っか',price:350,at:'head',x:10,y:-5,map:['.KKKKKKKKKK.','KYYYYYYYYYYK','.KKKKKKKKKK.']},
+  {id:'horns',name:'悪魔のツノ',price:350,at:'head',x:8,y:-3,map:['K............K','KK..........KK','.KrK......KrK.','.KRRK....KRRK.']},
+  {id:'flower',name:'花かざり',price:150,at:'head',x:7,y:2,map:['.KK.','KPYK','.KK.']},
+  {id:'hachimaki',name:'はちまき',price:120,at:'head',x:8,y:3,map:['KKKKKKKKKKKKKKKKK','WWWWWWWRRWWWWWWWWK','KKKKKKKKKKKKKKKKKWK']},
+  {id:'shades',name:'サングラス',price:250,at:'eyes',x:8,y:0,map:['KKKKKKKKKKKKKKKK','KZZZZKKKKKKZZZZK','.KZZK......KZZK.']},
+  {id:'heartgl',name:'ハートめがね',price:300,at:'eyes',x:8,y:0,map:['.K.K......K.K..','KRKRK....KRKRK.','KRRRKKKKKKRRRK.','.KRK......KRK..']},
+  {id:'crownw',name:'おもちゃの王冠',price:500,at:'head',x:11,y:-4,map:['K..K..K..K','KYKYYKYYKY','KYYYYYYYYK','KKKKKKKKKK']},
+  {id:'santa',name:'サンタ帽',price:300,at:'head',x:9,y:-4,season:[11,12],map:['..........KW','.......KKKRK','....KKKRRRK.','..KKRRRRRRK.','.KRRRRRRRRRK','KWWWWWWWWWWWK','.KKKKKKKKKKK.']},
+  {id:'oni',name:'鬼のお面',price:250,at:'head',x:10,y:-2,season:[1,2],map:['K........K','KK......KK','.KKKKKKKK.']},
+];
+const WEAR_BY=Object.fromEntries(WEAR.map(w=>[w.id,w]));
+function drawWear(ctx,id,cx,by,top){const w=WEAR_BY[id];if(!w)return;const x0=Math.round(cx)-16+w.x,y0=Math.round(by)-32+(w.at==='eyes'?14:top)+w.y;drawMap(ctx,w.map,x0,y0,WPAL);}
+function wearCanvas(id){const w=WEAR_BY[id];const c=document.createElement('canvas');c.width=20;c.height=12;drawMap(c.getContext('2d'),w.map,Math.max(0,10-Math.ceil(w.map[0].length/2)),Math.max(0,6-Math.ceil(w.map.length/2)),WPAL);return c;}
+
+// ---------- 季節限定の品：その月だけお店に並ぶ（買えばずっと使える） ----------
+const SEASON_FURN=[
+  {id:'s_kadomatsu',name:'門松',kind:'floor',price:220,season:[1],fx:{ax:{reb:-.5}},desc:'お正月だけ並ぶ（反骨−）',map:['.K.K.K.','KNKNKNK','KNKNKNK','KNKNKNK','KKKKKKK','KTTTTTK','KTtTtTK','KKKKKKK']},
+  {id:'s_hina',name:'おひなさま',kind:'floor',price:260,season:[2,3],fx:{ax:{soc:.5}},desc:'春先だけ並ぶ（社交＋）',map:['.KK..KK.','KZZK.KZZK','KSSK.KSSK','KUUK.KRRK','KUUK.KRRK','KKKKKKKKK','KRRRRRRRK','KKKKKKKKK']},
+  {id:'s_sakura',name:'桜の枝',kind:'floor',price:200,season:[3,4],fx:{wakeMood:1.1},desc:'春だけ並ぶ・起きたときの機嫌回復 +10%',map:['P.PP.P','.PKPP.','PP.KPP','..K...','.KXK..','.KXK..','.KKK..']},
+  {id:'s_koinobori',name:'こいのぼり',kind:'wall',price:200,season:[4,5],fx:{ax:{app:.5}},desc:'春だけ並ぶ（承認＋）',map:['K..........','KKKKKKKKK..','KUWUUUUUUK.','KKKKKKKKKKK','KRWRRRRRRK.','KKKKKKKKK..']},
+  {id:'s_ajisai',name:'あじさい',kind:'floor',price:180,season:[6],fx:{ax:{grt:.5}},desc:'梅雨だけ並ぶ（根気＋）',map:['.VUV.','VUVUV','UVUVU','.NNN.','.KTK.','.KTK.']},
+  {id:'s_fuurin',name:'風鈴',kind:'wall',price:160,season:[7,8],fx:{nig:-.5},desc:'夏だけ並ぶ（朝型）',map:['..K..','.KXK.','KXXXK','KKKKK','..K..','.KRK.','.KRK.']},
+  {id:'s_suika',name:'すいか',kind:'floor',price:120,season:[7,8],fx:{},desc:'夏だけ並ぶ',flat:1,map:['.KKKKK.','KNnNnNK','KRRRRRK','.KKKKK.']},
+  {id:'s_tsukimi',name:'お月見だんご',kind:'floor',price:180,season:[9],fx:{ax:{soc:.5}},desc:'秋だけ並ぶ（社交＋）',map:['..KWK..','.KWKWK.','KWKWKWK','KKKKKKK','.KTTTK.','.KKKKK.']},
+  {id:'s_pumpkin',name:'ジャック・オ・ランタン',kind:'floor',price:220,season:[10],night:0,fx:{ax:{reb:.5}},desc:'ハロウィンだけ並ぶ（反骨＋）',map:['...KK..','..KNK..','.KKKKK.','KOOOOOK','KOKOKOK','KOOOOOK','KOKKKOK','.KKKKK.']},
+  {id:'s_momiji',name:'紅葉のかけじく',kind:'wall',price:180,season:[11],fx:{ax:{grt:.5}},desc:'秋だけ並ぶ（根気＋）',map:['KKKKKKK','KWWWWWK','KWRWOWK','KWWRWWK','KWOWRWK','KWWWWWK','KKKKKKK','..K.K..']},
+  {id:'s_tree',name:'クリスマスツリー',kind:'floor',price:300,season:[12],fx:{ax:{soc:.5},wakeMood:1.1},desc:'12月だけ並ぶ（社交＋・起きたときの機嫌回復 +10%）',map:['...Y...','..KNK..','.KNRNK.','.KNNNK.','KNYNNRK','KNNNNNK','KKKKKKK','..KTK..','.KKKKK.']},
+];
+FURN.push(...SEASON_FURN);
+function monthNow(v=vnow()){return new Date(v).getMonth()+1;}
+function inSeason(x,v){return!x.season||x.season.includes(monthNow(v));}
+
+// ---------- 部屋のセット：そろえると効果が足される ----------
+const ROOM_SETS=[
+  {id:'study',name:'勉強部屋',items:['desk','shelf','clock'],fx:{ax:{grt:1}},desc:'根気がさらにつく'},
+  {id:'living',name:'くつろぎリビング',items:['sofa','tv','rug'],fx:{wakeMood:1.2},desc:'起きたときの機嫌回復 +20%'},
+  {id:'wa',name:'和の部屋',items:['kotatsu','kamidana','floor:f_tatami'],fx:{ax:{reb:-1}},desc:'さらにまじめになる'},
+  {id:'yoru',name:'夜ふかし部屋',items:['pc','neon','mirrorball'],fx:{nig:1},desc:'さらに夜型になる'},
+  {id:'bae',name:'映え部屋',items:['mirror','ringlight','poster'],fx:{lure:{scout:.1}},desc:'芸能スカウトがさらに来やすい'},
+  {id:'iyashi',name:'癒やしの部屋',items:['plant','aqua','lamp'],fx:{coinGame:1.1},desc:'ミニゲームのコイン +10%'},
+];
+function setDone(s){return s.items.every(i=>i.startsWith('floor:')?S.room.floor===i.slice(6):S.room.placed.includes(i));}
+function doneSets(){return ROOM_SETS.filter(setDone);}
+function checkSets(){S.setsDone=S.setsDone||{};for(const s of doneSets())if(!S.setsDone[s.id]){S.setsDone[s.id]=vnow();gainCoins(150,'gift');badge('set1');toast(`セット完成「${s.name}」 +150コイン`);snd('win');}}
+
+// ---------- 選択イベントの追加：各段階6個 ----------
+LIFE_EVENTS.infant.push(
+  {id:'ippo',title:'はじめの一歩',text:'{name}がつかまり立ちから、手を離した…！',ch:[['拍手する',{a:{app:3},g:{mood:20},r:'得意げにもう一歩ふみだした'}],['そっと見守る',{a:{grt:3},r:'ころんでも自分で立ち上がった'}],['すぐ抱きあげる',{a:{soc:2,grt:-2},aff:8,r:'安心してにこにこしている'}]]},
+  {id:'kuchi',title:'なんでも口に入れる',text:'{name}がリモコンをしゃぶっている…',ch:[['取りあげる',{a:{reb:2},g:{mood:-10},r:'ぎゃん泣きした'}],['おしゃぶりと交換する',{a:{reb:-2},g:{mood:5},r:'あっさり乗りかえた'}],['ほっとく',{a:{grt:-2},g:{cln:-15},r:'リモコンがべとべとになった'}]]},
+  {id:'hitomishiri',title:'人見知り',text:'お客さんが来たら、{name}が隠れてしまった',ch:[['抱っこして紹介する',{a:{soc:3},r:'ちらっと顔を出した'}],['無理させない',{a:{soc:-3},aff:5,r:'ずっと背中にくっついていた'}]]},
+  {id:'ehon',title:'絵本の時間',text:'{name}が絵本を持ってきた',ch:[['声色を変えて読む',{a:{app:2},g:{mood:15},aff:6,r:'きゃっきゃと笑った'}],['同じ本を10回読む',{a:{grt:3},r:'ページの順番を覚えたらしい'}],['スマホで動画を見せる',{a:{grt:-2},nig:3,r:'画面に釘付けになった'}]]},
+);
+LIFE_EVENTS.child.push(
+  {id:'otsukai',title:'はじめてのおつかい',text:'{name}が「ひとりでおつかい行ける！」と言っている',ch:[['行かせる',{a:{grt:3,soc:2},c:-10,r:'なぜかお菓子だけ買ってきた'}],['こっそりついていく',{a:{grt:1},aff:5,r:'ばれて怒られた'}],['まだ早い',{a:{soc:-2,reb:1},r:'ふくれっつらだ'}]]},
+  {id:'neko',title:'捨てねこ',text:'{name}が子ねこを拾って帰ってきた',ch:[['一緒に飼い主を探す',{a:{soc:3,reb:-2},r:'近所のおばあさんが引き取ってくれた'}],['元の場所に戻させる',{a:{soc:-2,reb:2},g:{mood:-15},r:'しばらく口をきいてくれなかった'}]]},
+  {id:'sumaho',title:'スマホがほしい',text:'「クラスのみんな持ってるもん！」',ch:[['買ってあげる',{a:{soc:2,app:2},nig:5,c:-40,r:'通知が鳴るたびにうれしそう'}],['中学まで待たせる',{a:{grt:3,reb:2},r:'友達のスマホをのぞいている'}],['キッズケータイにする',{a:{reb:-2},r:'「ダサい」と言いつつ使っている'}]]},
+);
+LIFE_EVENTS.high.push(
+  {id:'baito',title:'バイトしたい',text:'{name}が「バイトしてみたい」と言い出した',ch:[['応援する',{a:{grt:3,soc:2},c:30,r:'初給料でお菓子をくれた'}],['勉強しなさい',{a:{grt:2,reb:2},r:'こっそり面接を受けていた'}],['夜のバイトはダメ',{a:{reb:1},nig:-6,r:'朝のパン屋に決まった'}]]},
+  {id:'shinro',title:'進路希望調査',text:'進路希望の紙が白紙のまま…',ch:[['一緒に考える',{a:{grt:2,soc:1},r:'とりあえず「未定」と書いた'}],['好きにしなさい',{a:{reb:3,app:1},r:'「YouTuber」と書いて呼び出された'}],['いい大学に行け',{a:{grt:3,reb:-2},g:{mood:-10},r:'塾に通いはじめた'}]]},
+  {id:'mekuri',title:'裏アカがバレた',text:'{name}の裏アカウントが見つかった…',ch:[['見なかったことにする',{a:{app:2},nig:4,r:'今日もこっそり更新している'}],['話し合う',{a:{reb:-3,soc:2},r:'ちょっと気まずいけど、すっきりした顔'}],['こっそりフォローする',{a:{reb:2},r:'1週間後にブロックされた'}]]},
+);
+LIFE_EVENTS.kai.push(
+  {id:'bazuri',title:'投稿がバズった',text:'{name}の何気ない投稿が10万いいねされた',ch:[['調子に乗らせる',{a:{app:5},numa:4,r:'次の投稿は3いいねだった'}],['すぐ消させる',{a:{app:-3,soc:-2},r:'平穏な日々が戻ってきた'}],['宣伝に使う',{a:{app:3,reb:1},c:40,r:'ちょっとだけ稼げた'}]]},
+  {id:'kashi',title:'お金を貸して',text:'友達が「来週返すから」と{name}にお金を借りに来た',ch:[['貸す',{a:{soc:3},c:-50,r:'返ってこなかった'}],['断る',{a:{soc:-2,grt:2},r:'その友達とは疎遠になった'}],['おごるだけにする',{a:{soc:2},c:-15,r:'ラーメンで手を打った'}]]},
+  {id:'ninki',title:'沼の布教',text:'{name}が{numa}の良さを熱く語ってくる',ch:[['一緒にハマる',{numa:6,a:{soc:2},r:'沼がふたり分深くなった'}],['ほどほどに聞く',{a:{grt:2},r:'3時間しゃべり続けた'}],['冷めた目で見る',{numa:-4,a:{reb:2},r:'しょんぼりしている'}]]},
+);
+LIFE_EVENTS.shin.push(
+  {id:'ooki',title:'界隈の大型イベント',text:'{kai}の大型イベントがある。遠征費がかかりそう',ch:[['全通する',{numa:8,c:-80,g:{hun:-20},r:'最高の思い出になった。財布は空'}],['近場だけ行く',{numa:3,c:-20,r:'ちょうどいい楽しみ方'}],['配信で見る',{a:{soc:-2},nig:5,r:'夜通し画面にかじりついた'}]]},
+  {id:'uchigeba',title:'界隈の内輪もめ',text:'{kai}で派閥争いが起きている',ch:[['どっちかにつく',{a:{reb:3,soc:2},r:'敵がひとり増えた'}],['静観する',{a:{soc:-2,grt:2},r:'いつの間にか収まっていた'}],['燃料を投下する',{a:{reb:5,app:2},g:{mood:10},r:'火に油を注いだ。本人はうれしそう'}]]},
+  {id:'sotsugyo',title:'界隈卒業のうわさ',text:'{kai}の先輩が「卒業する」と言い出した',ch:[['引き留める',{numa:4,a:{soc:2},r:'結局、先輩は残った'}],['見送る',{a:{grt:2},r:'すこし大人になった顔'}],['自分も卒業を考える',{numa:-6,a:{reb:2},r:'考えるだけ考えて、やめなかった'}]]},
+);
+LIFE_EVENTS.elder.push(
+  {id:'kenshin',title:'健康診断',text:'健康診断の結果が届いた',ch:[['すぐ開ける',{g:{mood:-5},r:'「要再検査」が3つあった'}],['見ないふりをする',{a:{reb:2},g:{mood:5},r:'封筒は引き出しの奥へ'}]]},
+  {id:'shukatsu',title:'終活',text:'{name}が「そろそろ身の回りを片付ける」と言い出した',ch:[['手伝う',{g:{cln:30},aff:8,r:'昔の{numa}グッズがたくさん出てきた'}],['まだ早いよ',{g:{mood:10},r:'うれしそうに笑った'}]]},
+  {id:'smart',title:'スマホデビュー',text:'{name}がスマホを買ってきた',ch:[['使い方を教える',{a:{soc:3},g:{mood:15},r:'スタンプを連打してくるようになった'}],['自分で覚えさせる',{a:{grt:2},r:'気づいたら課金していた'}]]},
+  {id:'kyuyu',title:'昔の仲間',text:'{kai}時代の仲間から連絡が来た',ch:[['会いに行く',{a:{soc:3},g:{mood:25},c:-20,r:'夜まで昔話に花が咲いた'}],['電話だけする',{g:{mood:10},r:'声が聞けてうれしそう'}]]},
+);
+Object.assign(EVENT_AT,{infant:[.3,.7],child:[.3,.65],high:[.25,.5,.75],kai:[.2,.45,.7],shin:[.2,.45,.7],elder:[.3,.7]});
+function bloodBonus(p){const o=tierPlaced();const id=p?.blood?.scene;if(id&&SCENE_BY[id])o[id]=Math.max(o[id]||0,1);return o;}
+function applyBlood(p,e){p.blood={scene:e.scene,parents:e.parents};p.eggHue=e.hue;const g=mainGenre(SCENE_BY[e.scene]);p.hm[g]=(p.hm[g]||0)+3;ev(`${eggLabel(e.scene)}がやってきた`,'big',p.t);save();}
+BADGES_DEF.push(
+  {id:'breed',name:'ご縁がありまして',desc:'お見合いで卵を授かった',coins:200},
+  {id:'legend',name:'伝説の誕生',desc:'レジェンドの姿で老年期を迎えた',coins:3000},
+  {id:'snap',name:'はいチーズ',desc:'アルバムに写真を残した',coins:50},
+  {id:'set1',name:'インテリアの達人',desc:'部屋のセットを完成させた',coins:200},
+);
+function renderRoomExtra(list,rr){
+  if(roomTab==='wear'){list.append(el('p',{cls:'muted'},'思春期から、ひとつ付けられる。見た目だけで、進化には影響しない。'));const own=WEAR.filter(w=>S.wear?.[w.id]);
+    if(!own.length)list.append(el('p',{cls:'muted'},'まだ持っていない。かいものの「きせかえ」で買える。'));
+    own.forEach(w=>{const ic=wearCanvas(w.id);ic.className='ic';const on=S.wearOn===w.id;const b=el('button',{cls:on?'on':''},on?'はずす':'つける');
+      b.addEventListener('click',()=>{S.wearOn=on?null:w.id;snd('drop');save();rr();update();});
+      list.append(el('div',{cls:'item'},ic,el('div',{cls:'tx'},el('b',{},w.name),el('small',{},w.season?'季節限定のきせかえ':'きせかえ')),el('div',{cls:'go'},b)));});}
+  if(roomTab==='set'){list.append(el('p',{cls:'muted'},'決まった組み合わせを全部置くと、セットの効果が足される。はじめて完成させると150コイン。'));
+    ROOM_SETS.forEach(s=>{const have=s.items.map(i=>{if(i.startsWith('floor:')){const f=FLOORS.find(x=>x.id===i.slice(6));return{name:f.name,on:S.room.floor===f.id,own:!!S.room.owned[f.id]};}
+      const f=FURN.find(x=>x.id===i);return{name:f.name,on:S.room.placed.includes(i),own:!!S.room.owned[i]};});const done=have.every(h=>h.on);
+      list.append(el('div',{cls:'item'+(done?' gch':'')},el('div',{cls:'tx'},el('b',{},`${s.name}${done?'（完成）':''}`),el('small',{},`${have.map(h=>(h.on?'●':h.own?'○':'・')+h.name).join('　')}　→ ${s.desc}`))));});
+    list.append(el('p',{cls:'muted'},'●置いている　○持っている　・まだ持っていない'));}}
+
 function start(){
   load();cv=$('#scene');cv.width=W;cv.height=H;ctx=cv.getContext('2d');ctx.imageSmoothingEnabled=false;
   buildStatic();claimTab();tabWatch();

@@ -28,7 +28,8 @@ module.exports=async(req,res)=>{
       if(!eq(auth,'Bearer '+process.env.PUSH_WORKER_TOKEN))return res.status(401).json({error:'auth'});
       const jobs=await rpc('lifeis_push_claim',{});
       if(action==='claim-v2')jobs.push(...await rpc('lifeis_push_claim_plans',{}));
-      return res.json({jobs:jobs.filter(j=>j.kind!=='eng')});
+      const v2=String(req.headers['x-worker-version']||'')>='2';
+      return res.json({jobs:jobs.filter(j=>j.kind!=='eng').map(j=>j.kind==='visitor'&&!v2?{...j,kind:'event'}:j)});
     }
     if(!['register','plan'].includes(action))return res.status(404).json({error:'action'});
     const allowed=(process.env.PUSH_ALLOWED_ORIGINS||'').split(',').map(s=>s.trim());
@@ -39,7 +40,7 @@ module.exports=async(req,res)=>{
     if(!eq(auth,'Bearer '+token))return res.status(401).json({error:'auth'});
     const id=crypto.createHash('sha256').update(s.endpoint).digest('hex');
     if(action==='plan'){
-      const kinds=['hun','cln','mood','pre_dying','dying','pre_death','death','hatch','omen','evolve','outing','event'];
+      const kinds=['hun','cln','mood','pre_dying','dying','pre_death','death','hatch','omen','evolve','outing','event','visitor'];
       const now=Date.now();
       if(!Number.isSafeInteger(b.revision)||Math.abs(b.revision-now)>300000||!Array.isArray(b.jobs)||b.jobs.length>16)return res.status(400).json({error:'plan'});
       const seen=new Set();const jobs=[];
