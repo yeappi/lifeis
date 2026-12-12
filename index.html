@@ -369,6 +369,7 @@ input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px;t
   <p>放置すると、死ぬ。</p>
   <p style="margin-top:30px;opacity:1;animation:blink 1.2s steps(2) infinite">タップしてはじめる</p>
 </div>
+<script src="art.js"></script>
 <script>
 "use strict";
 // ===================== DATA =====================
@@ -1247,7 +1248,21 @@ const SCENE_LOOK={jirai:{cl:['#2b2135','#1a1428','#ff7aa8'],acc:['bigbow','tear'
   resuba:{prop:'phone',acc:['glasses']},reishou:{acc:['glasses']},netjin:{acc:['hood']},enjou:{prop:'phone'},vtuber:{acc:['cat_ears','headset']},utaite:{prop:'mic'},kamie:{prop:'pen'},teihen:{prop:'mic'},influ:{prop:'phone',acc:['shades']},
   jikka:{out:'sweat'},teinei:{out:'apronS',prop:'nature'},subculchu:{acc:['beret']},furugi:{out:'aloha',acc:['cap']},bandman:{prop:'net',acc:['necklace']},narikin:{prop:'money',acc:['crown','sunglass']},hopper:{acc:['crown']}};
 function applyLook(L,o){if(!o)return;if(o.hc)L.hc=o.hc;if(o.cl)L.cl=o.cl;if(o.out)L.out=o.out;if(o.acc)L.acc=L.acc.filter(a=>['bow'].includes(a)).concat(o.acc);if('prop'in o)L.prop=o.prop;}
+// 思春期以降は art.js の32x32ドット絵を使う
+function artKey(id,girl){if(typeof ART==='undefined'||!id)return null;if(ART[id])return id;const k=id+(girl?':f':':m');return ART[k]?k:null;}
+const artCache={};
+function artSprite(key,expr){
+  const [pal,data,vars]=ART[key];if(expr==='closed')expr='blink';if(!vars[expr])expr='normal';const ck=key+'|'+expr;if(artCache[ck])return artCache[ck];
+  const px_=Array.from(data,ch=>ART_CHARS.indexOf(ch));const d=vars[expr]||[];for(let i=0;i<d.length;i+=2)px_[d[i]]=d[i+1];
+  const c=document.createElement('canvas');c.width=32;c.height=32;const x=c.getContext('2d');let top=32;
+  px_.forEach((v,i)=>{if(!v)return;const y=i>>5;if(y<top)top=y;x.fillStyle=pal[v-1];x.fillRect(i&31,y,1,1);});c.h=32-top;return artCache[ck]=c;
+}
 function lookOf(p){
+  const L=baseLook(p),f=p.form||{};const id={high:f.high,kai:f.kai,shin:f.shin,elder:L.girl?'baba':'jiji'}[p.stage];
+  if(p.kind!=='yapi'){const k=artKey(id,L.girl);if(k)L.art=k;}
+  return L;
+}
+function baseLook(p){
   const f=p.form||{},st=p.stage;
   if(st==='egg')return{type:'egg',hue:p.eggHue||0,yapi:p.kind==='yapi'};
   if(p.kind==='yapi')return yapiLook(st);
@@ -1281,10 +1296,11 @@ function yapiLook(st){
 }
 function mix(a,b,t){const pa=parseInt(a.slice(1),16),pb=parseInt(b.slice(1),16);const r=Math.round(((pa>>16)&255)*(1-t)+((pb>>16)&255)*t),g=Math.round(((pa>>8)&255)*(1-t)+((pb>>8)&255)*t),bl=Math.round((pa&255)*(1-t)+(pb&255)*t);return'#'+((1<<24)+(r<<16)+(g<<8)+bl).toString(16).slice(1)}
 function hueColor(h,s,l){return`hsl(${h},${s}%,${l}%)`}
-function charHeight(L){if(L.type==='egg')return 14;if(L.type==='blob')return BODIES[L.body||'round'].map.length;return 11+BODY[L.size||'child'].length;}
+function charHeight(L){if(L.art&&ART[L.art])return artSprite(L.art,'normal').h;if(L.type==='egg')return 14;if(L.type==='blob')return BODIES[L.body||'round'].map.length;return 11+BODY[L.size||'child'].length;}
 
 // draw with feet bottom at (cx, by)
 function drawChar(ctx,L,cx,by,expr='normal',t=0){
+  if(L.art&&typeof ART!=='undefined'&&ART[L.art]){ctx.drawImage(artSprite(L.art,expr),Math.round(cx)-16,Math.round(by)-32);return;}
   if(L.type==='egg'){if(L.yapi){drawMap(ctx,EGG,cx-6,by-14,{B:'#1c1a22',W:'#ffe9f0'});px(ctx,cx-3,by-11,'#ff7aa8',2,1);}else drawMap(ctx,EGG,cx-6,by-14,{B:hueColor(L.hue,70,65)});return;}
   if(L.type==='blob'){
     const B=BODIES[L.body||'round'];const ox=cx-Math.floor(B.w/2),oy=by-B.map.length-(L.float?2+Math.round(Math.sin(t/300)):0);
@@ -1372,8 +1388,8 @@ function face(ctx,ox,oy,expr,F){
   else if(expr==='sleepy'){px(ctx,ox+mx,oy+my+1,M,2,1);}
   else px(ctx,ox+mx,oy+my,M,2,1);
 }
-function charCanvas(L,expr='normal'){const h=Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');drawChar(x,L,15,h-1,expr,0);return c;}
-function silhouette(L,col,t){const h=Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');drawChar(x,L,15,h-1,'normal',t);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,32,h);return c;}
+function charCanvas(L,expr='normal'){const h=L.art?34:Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');drawChar(x,L,L.art?16:15,h-1,expr,0);return c;}
+function silhouette(L,col,t){const h=Math.max(30,charHeight(L)+12);const c=document.createElement('canvas');c.width=32;c.height=h;const x=c.getContext('2d');c.ox=L.art?16:15;drawChar(x,L,c.ox,h-1,'normal',t);x.globalCompositeOperation='source-in';x.fillStyle=col;x.fillRect(0,0,32,h);return c;}
 
 const TOMB=['.....KKKKKK.....','....KGGGGGGK....','....KGWGGGGK....','....KGGKKGGK....','....KGKGGKGK....','....KGGKKGGK....','....KGGGGGGK....','....KGGKKGGK....','....KGGGGGGK....','....KGGGGGgK....','....KGGGGGgK....','..KKKKKKKKKKKK..','..KGGGGGGGGGgK..','.KKKKKKKKKKKKKK.','.KgggggggggggggK','KKKKKKKKKKKKKKKK'];
 function tombCanvas(){const c=document.createElement('canvas');c.width=24;c.height=28;const x=c.getContext('2d');drawMap(x,TOMB,4,10);
@@ -2081,7 +2097,7 @@ function drawLive(t,v){const p=pet;
   if(Math.random()<.04&&omenText())parts.push({type:'light',x:pose.x+(Math.random()-.5)*16,y:FEET-Math.random()*20,vx:0,vy:-.3,life:30});
   overlayNight(v,false,pose.x);}
 function drawSleep(L,t){const x=Math.round(petX);px(ctx,x-13,FEET-3,'#ffffff',26,4);px(ctx,x-13,FEET+1,'#c8c0d8',26,1);px(ctx,x-12,FEET-6,'#ffe8f0',7,4);
-  const ch=charHeight(L);ctx.save();ctx.beginPath();ctx.rect(0,0,W,FEET-3);ctx.clip();drawChar(ctx,L,x-8,FEET-3+Math.max(0,ch-12),'sleepy',t);ctx.restore();
+  const ch=charHeight(L);ctx.save();ctx.beginPath();ctx.rect(0,0,W,FEET-3);ctx.clip();drawChar(ctx,L,x-8,(L.art?FEET+7:FEET-3+Math.max(0,ch-12)),'sleepy',t);ctx.restore();
   const br=Math.round(Math.sin(t/700));px(ctx,x-15,FEET-5-br,'#7ab8ff',22,6+br);px(ctx,x-15,FEET-5-br,'#2b2135',22,1);for(let i=0;i<5;i++)px(ctx,x-13+i*4,FEET-2,'#a8d0ff',2,2);
   if(Math.random()<.02)parts.push({type:'z',x:x-4,y:FEET-14,vx:.12,vy:-.15,life:70});}
 function overlayNight(v,sleeping,x){const h=hourOf(v);if(sleeping){ctx.fillStyle='rgba(12,10,40,.5)';ctx.fillRect(0,0,W,H);return;}
@@ -2100,8 +2116,8 @@ function drawEvo(t){const e=evo,k=(t-e.t0)+e.cheer,before=e.r.before,after=e.r.a
   if(hatch){if(k<T.d){const wob=Math.round(Math.sin(t/(k<T.a?90:35))*(k<T.a?1:2));drawMap(ctx,['..KKKKKKKK..','.KTTTTTTTTK.','KKKKKKKKKKKK'],38,FEET-1);drawChar(ctx,before,x+wob,FEET-1,'normal',t);
       if(k>T.a*.6)drawMap(ctx,['K..','.K.','KK.','..K'],42+wob,FEET-11);if(k>T.a)drawMap(ctx,['..K','.K.','.KK','K..'],46+wob,FEET-9);if(k>T.b-1200)drawMap(ctx,['K.K.K','.K.K.'],41+wob,FEET-13);}}
   else if(k<T.a){drawChar(ctx,before,x,FEET,'shock',t);drawMap(ctx,['KYK','KYK','KYK','...','KYK'],x-1,FEET-charHeight(before)-10);}
-  else if(k<T.b){const s=silhouette(before,'#fffbe8',t);ctx.globalAlpha=.6+Math.sin(t/180)*.4;ctx.drawImage(s,x-15,FEET-s.height+1);ctx.globalAlpha=1;}
-  else if(k<T.c){const prog=(k-T.b)/(T.c-T.b),per=Math.max(45,520*(1-prog));const which=Math.floor((k-T.b)/per)%2;const s=silhouette(which?after:before,'#ffffff',t);ctx.drawImage(s,x-15+Math.round((Math.random()-.5)*2*prog),FEET-s.height+1);if(Math.random()<.3*prog)snd('hum');}
+  else if(k<T.b){const s=silhouette(before,'#fffbe8',t);ctx.globalAlpha=.6+Math.sin(t/180)*.4;ctx.drawImage(s,x-s.ox,FEET-s.height+1);ctx.globalAlpha=1;}
+  else if(k<T.c){const prog=(k-T.b)/(T.c-T.b),per=Math.max(45,520*(1-prog));const which=Math.floor((k-T.b)/per)%2;const s=silhouette(which?after:before,'#ffffff',t);ctx.drawImage(s,x-s.ox+Math.round((Math.random()-.5)*2*prog),FEET-s.height+1);if(Math.random()<.3*prog)snd('hum');}
   if(k>=T.d&&!e.flashed){e.flashed=true;flash();snd('evolve');buzz([60,40,120]);burst('spark',x,FEET-12,24,2.5);burst('star',x,FEET-12,12,2);if(e.r.coins)rain('coin',Math.min(30,Math.round(e.r.coins/5)));if(e.r.rare){setTimeout(()=>flash('#ffd45e'),300);rain('star',30);}}
   if(k>=T.d){drawChar(ctx,after,x,FEET-(Math.floor(t/140)%2),'happy',t);if(Math.random()<.3)parts.push({type:'spark',x:x+(Math.random()-.5)*28,y:FEET-Math.random()*28,vx:0,vy:-.1,life:20});}
   if(k>=T.e&&!e.done){e.done=true;setTimeout(()=>{const r=e.r;evo=null;petX=44;lastDockSig='';evoCard(r);},50);}}
@@ -2119,7 +2135,7 @@ function cheer(){if(!evo)return;evo.cheer+=250;burst('heart',44,FEET-16,3);snd('
 function drawDeath(t){const d=deathA,k=t-d.t0,L=d.look,x=44;
   if(k<1500)drawChar(ctx,L,x+(Math.floor(t/70)%2?1:-1),FEET+1,'dying',t);
   else if(k<2600){ctx.globalAlpha=1-(k-1500)/1100;drawChar(ctx,L,x,FEET+2,'sleepy',t);ctx.globalAlpha=1;}
-  else if(k<5000){const up=(k-2600)/2400;const s=silhouette(L,'#ffffff',t);ctx.globalAlpha=.7*(1-up*.6);ctx.drawImage(s,x-15+Math.round(Math.sin(k/200)*2),FEET-s.height+1-Math.round(up*40));ctx.globalAlpha=1;drawMap(ctx,ACC.halo[0],x-6,FEET-charHeight(L)-Math.round(up*40)-3);if(Math.random()<.2)parts.push({type:'light',x:x+(Math.random()-.5)*14,y:FEET-Math.round(up*40),vx:0,vy:-.4,life:30});}
+  else if(k<5000){const up=(k-2600)/2400;const s=silhouette(L,'#ffffff',t);ctx.globalAlpha=.7*(1-up*.6);ctx.drawImage(s,x-s.ox+Math.round(Math.sin(k/200)*2),FEET-s.height+1-Math.round(up*40));ctx.globalAlpha=1;drawMap(ctx,ACC.halo[0],x-6,FEET-charHeight(L)-Math.round(up*40)-3);if(Math.random()<.2)parts.push({type:'light',x:x+(Math.random()-.5)*14,y:FEET-Math.round(up*40),vx:0,vy:-.4,life:30});}
   else if(k<6200){const tc=_tomb||(_tomb=tombCanvas());const yy=Math.min(FEET-26,-28+(k-5000)/1200*(FEET+2));ctx.drawImage(tc,32,yy);if(!d.landed&&yy>=FEET-26){d.landed=true;burst('dust',44,FEET-2,10,2,-.2);shake();snd('drop');}}
   else{deathA=null;startDigest(d.r);}
   ctx.fillStyle=`rgba(30,20,60,${Math.min(.35,k/4000)})`;ctx.fillRect(0,0,W,H);}
