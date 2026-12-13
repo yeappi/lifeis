@@ -68,7 +68,13 @@ button{font-family:inherit;font-size:inherit;color:inherit}
 @keyframes shake{0%,100%{transform:none}20%{transform:translate(-4px,1px)}40%{transform:translate(4px,-1px)}60%{transform:translate(-3px,0)}80%{transform:translate(3px,1px)}}
 
 /* ---------- meters ---------- */
-.meters{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.meters{display:flex;justify-content:space-between;align-items:center;gap:6px;background:transparent}
+.meters .gm{display:block;flex:1;min-width:0;height:auto;box-sizing:border-box;border:2px dashed #8a7fa3;border-radius:6px;padding:6px 7px;image-rendering:pixelated}
+.meters .gm.empty{animation:gblink 1s steps(2) infinite}@keyframes gblink{50%{opacity:.35}}
+.meters .gm.up{animation:mup .6s}
+.meters .camtx{flex-basis:100%;text-align:center;color:#8ee0c4;font-size:11px;margin-top:2px}
+.meters{flex-wrap:wrap}
+.status{display:none!important}
 .meter{background:var(--paper);border:2px solid var(--ink);padding:4px 5px 5px;box-shadow:0 3px 0 #120e20;position:relative}
 .meter .lab{display:flex;align-items:center;gap:3px;font-size:11px;margin-bottom:3px}
 .meter canvas{width:14px;height:14px;image-rendering:pixelated}
@@ -279,7 +285,7 @@ input[type=text],select{font-family:inherit;font-size:16px;width:100%;padding:8p
 .cell.secret.unk{background:#3a2f55}
 .choices button.mid{background:#fff2b0}
 .eggpick{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.eggopt{min-width:30%}
-.snapbtn{position:absolute;right:12px;top:12px;z-index:3;background:rgba(43,33,53,.72);color:#fff6e8;border:2px solid #fff6e8;border-radius:10px;font-size:12px;padding:3px 8px;line-height:1.2}
+
 .album{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.album .shot{display:flex;flex-direction:column;gap:2px;padding:3px;background:var(--paper2);border:2px solid var(--ink)}.album img{width:100%;image-rendering:pixelated;display:block}.album small{font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .life .row.cam{color:#2f8a6f;font-size:12px}
 .eggopt{flex:1;background:#fff8e8;border:3px solid var(--paper3);padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -358,7 +364,6 @@ input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px;t
   </div>
   <div class="screen">
     <canvas id="scene"></canvas>
-    <button type="button" class="snapbtn" id="snapbtn" aria-label="写真を撮る">撮る</button>
     <div class="bubble" id="bubble"></div>
     <div class="flash" id="flash"></div>
   </div>
@@ -2225,8 +2230,7 @@ function showFeedback(){
 function buildStatic(){
   $('#memo-open').addEventListener('click',showFeedback);
   installGameTouchGuards();
-  const mt=$('#meters');for(const k in GAUGES)mt.append(el('div',{cls:'meter',id:'m_'+k},el('div',{cls:'lab'},iconEl(k),GAUGES[k]),el('div',{cls:'carepips'},...[0,1,2].map(()=>el('span',{},({hun:'🍙',cln:'✨',mood:'♥'})[k])))));
-  $('#snapbtn').addEventListener('click',()=>{snd('tap');takeSnap();});
+  const mt=$('#meters');for(const k of METER_KEYS){const c=el('canvas',{cls:'gm',id:'m_'+k,'aria-label':GAUGES[k]});c.width=GM_W;c.height=GM_H;mt.append(c);}
   const nav=$('#nav');[['zukan','star','ずかん'],['status','stat','ようす'],['mail','log','ゆうびん'],['center','pill','センター'],['settings','gear','せってい']].forEach(([id,ic,lab])=>nav.append(el('button',{on:{click:()=>{snd('tap');openScreen(id)}}},iconEl(ic),el('span',{},lab),el('span',{cls:'dot',id:'dot_'+id}))));
   cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();const sc=Math.min(r.width/W,r.height/H);const ox=(r.width-W*sc)/2,oy=(r.height-H*sc)/2;onSceneTap((e.clientX-r.left-ox)/sc,(e.clientY-r.top-oy)/sc);});
   document.addEventListener('pointerdown',e=>{const b=e.target.closest('.btn,.pbtn');if(!b)return;const r=b.getBoundingClientRect();const s=el('span',{cls:'rip'});s.style.left=(e.clientX-r.left)+'px';s.style.top=(e.clientY-r.top)+'px';b.append(s);setTimeout(()=>s.remove(),500);},true);}
@@ -2287,17 +2291,28 @@ function doAid(k,b){const r=aid(k);if(r===null)return;
   else{snd('fail');shake();say('うまくいかない…');b.disabled=true;b.classList.add('ng');setTimeout(()=>{b.disabled=false;b.classList.remove('ng');},1400);}
   lastDockSig='';update();}
 
+// ゲージ：ドット絵のアイコン5つ。1つを1/4ずつ減らす（全20段階）
+const GM_ICON={hun:['...KKKK...','..KWWWWK..','.KWWWWWWK.','KWWWWWWWWK','KWWKKKKWWK','KWKZZZZKWK','KWKZZZZKWK','.KKKKKKKK.'],
+  cln:['....K.....','...KXK....','..KXWXK...','KKXWWWXKK.','KXXWWWXXK.','.KKXXXKK..','...KXK....','....K.....'],
+  mood:['.KK...KK..','KRRK.KRRK.','KRWRKRRRRK','KRRRRRRRRK','.KRRRRRRK.','..KRRRRK..','...KRRK...','....KK....']};
+const GM_ON={K:'#fff6e8',W:'#ffffff',Z:'#2b2135',X:'#7ab8ff',R:'#ff6a8a'},GM_OFF={K:'#6d6287',W:'#3a3150',Z:'#3a3150',X:'#3a3150',R:'#3a3150'};
+// 清潔はうんちの数（0〜4個）で見えるので、ゲージには出さない
+const METER_KEYS=['hun','mood'];
+const GM_W=5*11-1,GM_H=8;const gmLast={};
+function drawGauge(c,k,q){if(gmLast[k]===q)return;const up=gmLast[k]!==undefined&&q>gmLast[k];gmLast[k]=q;const x=c.getContext('2d');x.clearRect(0,0,c.width,c.height);const m=GM_ICON[k];
+  for(let i=0;i<5;i++){const fill=Math.max(0,Math.min(4,q-i*4));const cut=[0,3,5,8,10][fill];
+    for(let y=0;y<m.length;y++)for(let xx=0;xx<m[y].length;xx++){const ch=m[y][xx];if(ch==='.')continue;x.fillStyle=(xx<cut?GM_ON:GM_OFF)[ch];x.fillRect(i*11+xx,y,1,1);}}
+  if(up){c.classList.remove('up');void c.offsetWidth;c.classList.add('up');}}
 function update(){
   const p=pet,v=vnow();
   $('#clockT').textContent=fmtClock(v);$('#clockD').textContent=fmtDate(v);$('#coinN').textContent=coinsNow();
   if(!p){$('#pname').textContent='おまえっち';$('#psub').innerHTML='<span class="chip">たまご待ち</span>';}
   else{$('#pname').textContent=p.name;const om=p.alive&&omenText();$('#psub').innerHTML=`<span class="chip gen">${p.kind==='yapi'?'やぴ':p.gen+'代目'}</span><span class="chip">${evo?'進化中':p.alive?nameOfStage(p):'おはか'}</span>${p.alive&&p.found?'<span class="chip omen">お宝を抱えてる</span>':om?'<span class="chip omen">進化の気配</span>':''}`;}
-  for(const k in GAUGES){const m=$('#m_'+k),on=p&&p.alive&&p.stage!=='egg',val=on?p.g[k]:0;m.querySelectorAll('.carepips span').forEach((x,i)=>x.classList.toggle('on',i<Math.ceil(val*3/100-1e-9)));m.classList.toggle('low',val<35&&val>0);m.classList.toggle('empty',!!(on&&val<=0));m.style.opacity=on?1:.45;
+  for(const k of METER_KEYS){const m=$('#m_'+k),on=p&&p.alive&&p.stage!=='egg',val=on?p.g[k]:0;drawGauge(m,k,on?Math.ceil(val*20/100-1e-9):0);m.classList.toggle('empty',!!(on&&val<=0));m.style.opacity=on?1:.45;
     if(on&&prevG[k]!==undefined&&val>prevG[k]+2){m.classList.remove('up');void m.offsetWidth;m.classList.add('up');}prevG[k]=val;}
   const life=$('#life'),warn=$('#warn');warn.className='warn';
   if(p&&p.alive){const sd=STAGE[p.stage].dur,e2=v-p.stageStart;const nx=NEXT[p.stage];
     life.innerHTML=`<div class="row"><span>${p.stage==='egg'?'うまれるまで':nx?'つぎの段階まで':'最期のときまで'}</span><span>${evo?'進化中…':fmtDur(sd-e2)}</span></div><div class="bar"><i style="width:${clamp(e2/sd*100,0,100)}%"></i></div><div class="row muted"><span>${evo?'？？？':titleOf(p)}</span><span>生まれて${fmtDur(v-p.born)}</span></div>`;
-    {const cl=p.stage!=='egg'&&!evo?camLine():'';if(cl)life.insertAdjacentHTML('beforeend',`<div class="row cam"><span>${cl}</span></div>`);}
     if(p.dying){warn.className='warn show';warn.textContent=p.dyingGauge==='cln'?'病気になった！ 治療してあげよう':'瀕死！ 応急処置してあげよう';}
     else if(p.sleeping){warn.className='warn show calm';warn.innerHTML=`おやすみ中<br>${String(Math.floor(S.settings.wake/60)).padStart(2,'0')}:${String(S.settings.wake%60).padStart(2,'0')}に起きる`;}
     else if(p.g.hun<=0||p.g.cln<=0){warn.className='warn show calm';warn.textContent=p.g.hun<=0?'おなかぺこぺこ':'そうじしてほしい';}
@@ -2504,7 +2519,6 @@ function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stag
   if(shopTab==='games'){list.append(el('p',{cls:'muted'},'ミニゲームはコインを稼ぐためのもの。進化には影響しない。買ったゲームはずっと遊べる。'));
     GAMES.filter(g=>!g.free).forEach(g=>itemRow(list,'game:'+g.id,rr,{note:`${STAGE[g.min].name}から`}));}
   if(shopTab==='up'){const keys=Object.keys(UPGRADES).map(k=>'up:'+k).filter(k=>itemInfo(k));if(!keys.length)list.append(el('p',{cls:'muted'},'もう全部広げた！'));keys.forEach(k=>itemRow(list,k,rr));}
-  if(shopTab==='up')Object.keys(TOOLS).forEach(k=>itemRow(list,'tool:'+k,rr));
   if(shopTab==='season'){const m=monthNow();list.append(el('p',{cls:'muted'},`${m}月の季節限定。その季節だけ並ぶ。買えばずっと使える。`));const its=SEASON_FURN.filter(f=>inSeason(f));its.forEach(f=>itemRow(list,'furn:'+f.id+':2',rr,{note:'季節限定'}));WEAR.filter(w=>w.season&&inSeason(w)).forEach(w=>itemRow(list,'wear:'+w.id,rr,{note:'季節限定'}));if(!its.length)list.append(el('p',{cls:'muted'},'今月の品はない'));}
   if(shopTab==='wear'){list.append(el('p',{cls:'muted'},'思春期から、ひとつ付けられる。へやの「きせかえ」で付けはずしできる。見た目だけ。'));WEAR.filter(w=>!w.season).forEach(w=>itemRow(list,'wear:'+w.id,rr));}
   if(shopTab==='gacha')renderGacha(list);
@@ -3042,7 +3056,7 @@ async function shareSnap(e){const c=await composeSnap(e);c.toBlob(async b=>{cons
   const a=el('a',{href:URL.createObjectURL(b),download:`omaecchi-${e.t}.png`});document.body.append(a);a.click();a.remove();},'image/png');}
 function showAlbum(){const body=el('div',{});modal('アルバム',body);renderAlbum(body);}
 function renderAlbum(body){body.innerHTML='';const a=albumLoad();
-  body.append(el('p',{cls:'muted'},`へやの画面の「撮る」で残せる。進化したときは自動で1枚撮るよ。${a.length}/${ALBUM_MAX}枚（いっぱいになると、自動で撮った古いものから消える）`));
+  body.append(el('p',{cls:'muted'},`進化したときに自動で1枚撮るよ。${a.length}/${ALBUM_MAX}枚（いっぱいになると、自動で撮った古いものから消える）`));
   if(!a.length){body.append(el('p',{cls:'muted'},'まだ写真がない。'));return;}
   const g=el('div',{cls:'album'});a.forEach((e,i)=>{const im=el('img',{src:e.img,alt:e.cap});const cell=el('button',{cls:'shot'},im,el('small',{},e.cap));
     cell.addEventListener('click',async()=>{const c=await composeSnap(e);c.style.width='100%';c.style.imageRendering='pixelated';
