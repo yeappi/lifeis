@@ -378,7 +378,6 @@ input,textarea,select{-webkit-user-select:text;user-select:text;font-size:16px;t
   <p>放置すると、死ぬ。</p>
   <p style="margin-top:30px;opacity:1;animation:blink 1.2s steps(2) infinite">タップしてはじめる</p>
 </div>
-<script src="art.js"></script>
 <script>
 "use strict";
 // ===================== DATA =====================
@@ -1258,6 +1257,7 @@ const SCENE_LOOK={jirai:{cl:['#2b2135','#1a1428','#ff7aa8'],acc:['bigbow','tear'
   jikka:{out:'sweat'},teinei:{out:'apronS',prop:'nature'},subculchu:{acc:['beret']},furugi:{out:'aloha',acc:['cap']},bandman:{prop:'net',acc:['necklace']},narikin:{prop:'money',acc:['crown','sunglass']},hopper:{acc:['crown']}};
 function applyLook(L,o){if(!o)return;if(o.hc)L.hc=o.hc;if(o.cl)L.cl=o.cl;if(o.out)L.out=o.out;if(o.acc)L.acc=L.acc.filter(a=>['bow'].includes(a)).concat(o.acc);if('prop'in o)L.prop=o.prop;}
 // 思春期以降は art.js の32x32ドット絵を使う
+// 新しい32x32の絵は一旦使わない（描き直し待ち）。art.js を読み込めば戻る
 function artKey(id,girl){if(typeof ART==='undefined'||!id)return null;if(ART[id])return id;const k=id+(girl?':f':':m');return ART[k]?k:null;}
 const artCache={};
 function artSprite(key,expr){
@@ -2529,7 +2529,7 @@ function itemRow(list,key,rerender,{discount=1,note=''}={}){const info=itemInfo(
 function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stage!=='egg';const rr=()=>renderShop(body);
   body.append(el('div',{cls:'progress'},el('span',{},'もちコイン'),el('span',{cls:'reward'},`${coinsNow()} コイン`)));
   const night=inNightMarket();
-  const tabs=el('div',{cls:'tabs'});[['today','きょうの品'],['night',night?'夜市 ●':'夜市'],['care','おせわ'],['games','ゲーム'],['up','拡張'],['season','季節'],['wear','きせかえ'],['gacha','ガチャ'],['inv','もちもの']].forEach(([k,l])=>tabs.append(el('button',{cls:shopTab===k?'on':'',on:{click:()=>{shopTab=k;rr();}}},l)));body.append(tabs);
+  const tabs=el('div',{cls:'tabs'});[['today','きょうの品'],['night',night?'夜市 ●':'夜市'],['care','おせわ'],['games','ゲーム'],['up','拡張'],['season','季節'],['gacha','ガチャ'],['inv','もちもの']].forEach(([k,l])=>tabs.append(el('button',{cls:shopTab===k?'on':'',on:{click:()=>{shopTab=k;rr();}}},l)));body.append(tabs);
   const list=el('div',{cls:'list'});body.append(list);
   if(shopTab==='today'){
     list.append(el('p',{cls:'muted'},'品ぞろえは毎朝かわる。買い逃しても、そのうちまた並ぶよ。「いいやつ」は代をこえてずっと使える。'));
@@ -2543,7 +2543,7 @@ function renderShop(body){body.innerHTML='';const alive=pet&&pet.alive&&pet.stag
   if(shopTab==='games'){list.append(el('p',{cls:'muted'},'ミニゲームはコインを稼ぐためのもの。進化には影響しない。買ったゲームはずっと遊べる。'));
     GAMES.filter(g=>!g.free).forEach(g=>itemRow(list,'game:'+g.id,rr,{note:`${STAGE[g.min].name}から`}));}
   if(shopTab==='up'){const keys=Object.keys(UPGRADES).map(k=>'up:'+k).filter(k=>itemInfo(k));if(!keys.length)list.append(el('p',{cls:'muted'},'もう全部広げた！'));keys.forEach(k=>itemRow(list,k,rr));}
-  if(shopTab==='season'){const m=monthNow();list.append(el('p',{cls:'muted'},`${m}月の季節限定。その季節だけ並ぶ。買えばずっと使える。`));const its=SEASON_FURN.filter(f=>inSeason(f));its.forEach(f=>itemRow(list,'furn:'+f.id+':2',rr,{note:'季節限定'}));WEAR.filter(w=>w.season&&inSeason(w)).forEach(w=>itemRow(list,'wear:'+w.id,rr,{note:'季節限定'}));if(!its.length)list.append(el('p',{cls:'muted'},'今月の品はない'));}
+  if(shopTab==='season'){const m=monthNow();list.append(el('p',{cls:'muted'},`${m}月の季節限定。その季節だけ並ぶ。買えばずっと使える。`));const its=SEASON_FURN.filter(f=>inSeason(f));its.forEach(f=>itemRow(list,'furn:'+f.id+':2',rr,{note:'季節限定'}));if(!its.length)list.append(el('p',{cls:'muted'},'今月の品はない'));}
   if(shopTab==='wear'){list.append(el('p',{cls:'muted'},'思春期から、ひとつ付けられる。へやの「きせかえ」で付けはずしできる。見た目だけ。'));WEAR.filter(w=>!w.season).forEach(w=>itemRow(list,'wear:'+w.id,rr));}
   if(shopTab==='gacha')renderGacha(list);
   if(shopTab==='inv'){const keys=Object.keys(S.inv).filter(k=>S.inv[k]>0);if(!keys.length&&!S.eggs.yapi)list.append(el('p',{cls:'muted'},'まだ何も持っていない。ガチャで手に入る。'));
@@ -2579,7 +2579,7 @@ function renderGacha(list){const gc=el('canvas',{cls:'gachacv'});gc.width=64;gc.
 // ---------- へや：置く／しまう ----------
 function showRoom(){const body=el('div',{});modal('へや',body);renderRoom(body);}
 function renderRoom(body){body.innerHTML='';const rr=()=>renderRoom(body);
-  const tabs=el('div',{cls:'tabs'});[['toy','おもちゃ'],['floor','家具'],['wall','かべかざり'],['wallp','壁紙'],['floorp','床'],['wear','きせかえ'],['set','セット']].forEach(([k,l])=>tabs.append(el('button',{cls:roomTab===k?'on':'',on:{click:()=>{roomTab=k;rr();}}},l)));body.append(tabs);
+  const tabs=el('div',{cls:'tabs'});[['toy','おもちゃ'],['floor','家具'],['wall','かべかざり'],['wallp','壁紙'],['floorp','床'],['set','セット']].forEach(([k,l])=>tabs.append(el('button',{cls:roomTab===k?'on':'',on:{click:()=>{roomTab=k;rr();}}},l)));body.append(tabs);
   const list=el('div',{cls:'list'});body.append(list);
   if(roomTab==='wear'||roomTab==='set'){renderRoomExtra(list,rr);return;}
   const row=(ic,name,desc,placed,onToggle,cls='')=>{const b=el('button',{cls:placed?'on':''},placed?'しまう':'置く');b.addEventListener('click',()=>{onToggle(!placed);checkSets();save();rr();update();});ic.className='ic';list.append(el('div',{cls:'item '+cls},ic,el('div',{cls:'tx'},el('b',{},name),el('small',{},desc)),el('div',{cls:'go'},b)));};
