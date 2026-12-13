@@ -1491,7 +1491,7 @@ function restoreSleepPreference(s,rawSave){
 function load(){
   S=null;let raw=null;
   try{const r=localStorage.getItem(SAVE_KEY);if(r){raw=JSON.parse(r);S=migrate(deep(raw));}}catch(e){S=null;raw=null;}
-  if(!S)S=defaultSave();restoreSleepPreference(S,raw);rebaseClock(S);pet=S.pet;remapOldForms();
+  if(!S)S=defaultSave();restoreSleepPreference(S,raw);rebaseClock(S);pet=S.pet;
 }
 function save(){if(noSave||!S)return false;if(pet?.g&&pet.careVersion===1)clearCareTimers(pet);S.pet=pet;S.clock.real=Date.now();let saved=false;try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));saved=true;}catch(e){console.warn('save failed',e.name);}try{queuePetPush();}catch(e){console.warn('push sync',e.name);}return saved;}
 function vnow(){return Date.now();}
@@ -2106,19 +2106,6 @@ const TRASH=[
   ['.KKKKK..','KGGGGGK.','KRRRRRK.','KRWWRRK.','KRRRRRK.','KRRRRRK.','KGGGGGK.','.KKKKK..'],
   ['KK.KKKKKK.KK','KYKYYOYYOKYK','.KYOYYYOYYK.','.KYYOYYYOYK.','KYKYYOYYOKYK','KK.KKKKKK.KK'],
 ];
-// 旧進化システムの子（思春期以降の形がいまの一覧にない）を、育ち方にいちばん合う新しい姿に置きかえる
-const FORM_OK={high:TEEN_BY,kai:YOUTH_BY,shin:SCENE_BY};
-function remapPet(p,reveal){if(!p||p.kind==='yapi'||!p.form)return false;const order=['high','kai','shin'];const upto=p.stage==='elder'?3:order.indexOf(p.stage)+1;if(upto<=0)return false;
-  const bad=order.slice(0,upto).filter(st=>!FORM_OK[st][p.form[st]]);if(!bad.length)return false;
-  const before=reveal?deep(lookOf(p)):null;let name='';
-  for(const st of order.slice(0,upto)){if(FORM_OK[st][p.form[st]])continue;const c=candidatesFor(st,p);const x=c.forced||[...c.list].sort((a,b)=>b.p-a.p)[0].x;p.form[st]=x.id;
-    if(reveal){register(zkeyOf(st,p.form));unlockFor(st,x.id);}name=formName(st,x);}
-  if(upto>=3&&p.attr===undefined)p.attr=attrPick(p);
-  if(reveal){if(p.stage==='shin'&&ATTR_BY[p.attr])name=ATTR_BY[p.attr].pre+name;if(p.stage==='elder')name=isGirl(p)?'おばあちゃん':'おじいちゃん';
-    const after=deep(lookOf(p));p.history.push({stage:p.stage,name,look:after,t:p.t});ev(`新しい姿になった：${name}`,'big',p.t);
-    S.pendingReveals.push({type:'evolve',to:p.stage,before,after,name,coins:0,rare:false,remap:true});}
-  return true;}
-function remapOldForms(){let n=0;try{if(pet&&pet.alive&&remapPet(pet,true))n++;(S.center||[]).forEach(c=>{if(remapPet(c,false))n++;});}catch(e){console.warn('remap',e);}if(n)save();}
 function messKid(p){return!['egg','baby','infant'].includes(p.stage);}
 function drawLive(t,v){const p=pet;
   for(let i=0;i<p.poop;i++){const pxp=[16,148,36,124][i],py=FLOOR+14+(i%2)*3;if(messKid(p)){const m=TRASH[i%TRASH.length];drawMap(ctx,m,pxp-2,py+6-m.length);continue;}drawMap(ctx,['..K..','.KTK.','KTTTK','KTtTK','.KKK.'],pxp,py);if(Math.floor(t/400+i)%2)px(ctx,pxp+2,py-4-(Math.floor(t/200)%2),'#8a6a4a');}
@@ -2164,7 +2151,7 @@ function startEvo(r){evo={r,t0:performance.now(),cheer:0};say(r.type==='hatch'?'
   setTimeout(()=>{if(evo&&evo.r===r&&r.type!=='hatch')say('からだが光りだした…！',2600);},2600);
   setTimeout(()=>{if(evo&&evo.r===r)say(r.type==='hatch'?'うまれそう！':'何になるんだろう…',2600);},r.type==='hatch'?3200:7800);lastDockSig='';}
 function evoCard(r){const yapi=pet&&pet.kind==='yapi';try{snap(`${pet?.name||''}・${r.name}になった`,true);}catch(e){}
-  const body=el('div',{},el('div',{cls:'reveal'},el('div',{cls:'from'},r.type==='hatch'?'たまごがわれた！':yapi?'大きくなった！':r.remap?'新しい姿になった！':`${STAGE[r.to].name}に進化した！`),bigCanvas(r.after,'happy',128),
+  const body=el('div',{},el('div',{cls:'reveal'},el('div',{cls:'from'},r.type==='hatch'?'たまごがわれた！':yapi?'大きくなった！':`${STAGE[r.to].name}に進化した！`),bigCanvas(r.after,'happy',128),
     r.rare?el('div',{cls:'rarebadge'},'★ レア ★'):null,el('div',{cls:'big'},r.name),
     r.coins?el('div',{},el('span',{cls:'reward'},`お祝い +${r.coins} コイン`)):null,el('p',{cls:'muted'},hintFor(r.to))),el('button',{cls:'pbtn',on:{click:()=>closeModal()}},'つづける'));
   modal(r.type==='hatch'?'うまれた！':'進化',body,{center:true,closable:false,onClose:()=>{if(r.coins)coinFly(r.coins);}});}
