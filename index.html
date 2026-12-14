@@ -1949,13 +1949,8 @@ function burst(type,x,y,n=6,spread=1,vy=-.4){for(let i=0;i<n;i++)parts.push({typ
 function rain(type,n){for(let i=0;i<n;i++)parts.push({type,x:camX+Math.random()*W,y:-Math.random()*40,vx:(Math.random()-.5)*.2,vy:.5+Math.random()*.6,life:140,g:.01});}
 
 // ---------- room ----------
-function stageTheme(){const st=pet?pet.stage:'egg';
-  if(['egg','baby','infant'].includes(st))return{wall:'#ffe3ec',dot:'#ffd0de',pat:'dot',floor:'#f2d3a8',line:'#e2bd8c',decor:'nursery'};
-  if(st==='child')return{wall:'#fff1b8',dot:'#ffe69a',pat:'stripe',floor:'#a8d8a0',line:'#8cc484',decor:'kids'};
-  if(st==='high')return{wall:'#d7e6f5',dot:'#c6d8ec',pat:'dot',floor:'#c9a27a',line:'#b48a62',decor:'desk'};
-  if(st==='kai')return{wall:'#3a2f55',dot:'#463a66',pat:'check',floor:'#5a4a6a',line:'#4a3c5a',decor:'neon'};
-  if(st==='shin')return{wall:'#efe6d6',dot:'#e5d9c4',pat:'dot',floor:'#b58a62',line:'#9c7450',decor:'apt'};
-  return{wall:'#efe3c8',dot:'#e3d4b4',pat:'dot',floor:'#cfd39a',line:'#b4b87e',decor:'washitsu'};}
+// おまかせの部屋：どの段階でも明るいふつうの部屋（クリームの壁＋フローリング）
+function stageTheme(){return{wall:'#fbf1d8',dot:'#f1e2bd',pat:'dot',floor:'#c9a27a',line:'#b48a62',decor:null};}
 function skyCol(h){if(h>=5&&h<7)return['#ffb98a','#ffd9a8'];if(h>=7&&h<16)return['#8fd0ff','#c6ebff'];if(h>=16&&h<18)return['#ff9a6b','#ffc48a'];if(h>=18&&h<19)return['#7a5ab8','#b07ab8'];return['#141838','#22285a'];}
 function drawRoom(t,v){
   const th=stageTheme();const wd=WALLS.find(x=>x.id===S.room.wall);const fd=FLOORS.find(x=>x.id===S.room.floor);
@@ -1975,7 +1970,7 @@ function drawRoom(t,v){
   px(ctx,wx+ww/2-1,wy,'#7a5a3a',2,wh);px(ctx,wx,wy+wh/2-1,'#7a5a3a',ww,2);
   px(ctx,wx-3,wy-3,'#ff9db8',3,wh+6);px(ctx,wx+ww,wy-3,'#ff9db8',3,wh+6);px(ctx,wx-4,wy-4,'#7a5a3a',ww+8,1);}
   const wallItems=placedOf('wall');
-  if((!wd||!wd.wall)&&!wallItems.length)stageDecor(t,th.decor);
+  if(th.decor&&(!wd||!wd.wall)&&!wallItems.length)stageDecor(t,th.decor);
   wallItems.forEach((id,i)=>drawFurn(FURN.find(x=>x.id===id),WALL_SLOTS[i],5,t,v));
   S.room.placed.forEach(id=>{const f=FURN.find(x=>x.id===id);if(f&&f.flat)drawMap(ctx,f.map,82,FLOOR+15);});
   const fl=placedOf('floor').filter(id=>{const f=FURN.find(x=>x.id===id);return!f.flat&&!f.pet;});
